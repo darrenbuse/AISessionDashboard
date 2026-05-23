@@ -8,6 +8,7 @@ import {
   filterSessions,
   splitActivePrevious,
   groupSessions,
+  groupSessionsBy,
   sortStarredFirst,
   listCardClass,
   STATE_LABELS,
@@ -152,6 +153,91 @@ describe("groupSessions()", () => {
     const sessions = [makeSession({ group: "" })];
     const groups = groupSessions(sessions);
     expect(groups[0][0]).toBe("General");
+  });
+});
+
+describe("groupSessionsBy('cli')", () => {
+  it("gives each running session its own group keyed by instance_label", () => {
+    const sessions = [
+      makeSession({
+        id: "1",
+        is_running: true,
+        instance_label: "Design DSL",
+        group: "projA",
+        updated_at: "2026-05-23T11:00:00Z",
+      }),
+      makeSession({
+        id: "2",
+        is_running: true,
+        instance_label: "Analyze Graph",
+        group: "projB",
+        updated_at: "2026-05-23T10:00:00Z",
+      }),
+    ];
+    const groups = groupSessionsBy(sessions, "cli");
+    expect(groups).toHaveLength(2);
+    expect(groups[0][0]).toBe("Design DSL");
+    expect(groups[1][0]).toBe("Analyze Graph");
+  });
+
+  it("collapses non-running sessions into History · <project> groups", () => {
+    const sessions = [
+      makeSession({ id: "1", is_running: true, instance_label: "Live", group: "projA" }),
+      makeSession({ id: "2", is_running: false, group: "projA" }),
+      makeSession({ id: "3", is_running: false, group: "projB" }),
+      makeSession({ id: "4", is_running: false, group: "projA" }),
+    ];
+    const groups = groupSessionsBy(sessions, "cli");
+    const keys = groups.map(([k]) => k);
+    expect(keys).toContain("Live");
+    expect(keys).toContain("History · projA");
+    expect(keys).toContain("History · projB");
+    const histA = groups.find(([k]) => k === "History · projA")!;
+    expect(histA[1]).toHaveLength(2);
+  });
+
+  it("sorts running groups before History groups", () => {
+    const sessions = [
+      makeSession({ id: "a", is_running: false, group: "projA" }),
+      makeSession({ id: "b", is_running: false, group: "projA" }),
+      makeSession({ id: "c", is_running: false, group: "projA" }),
+      makeSession({ id: "d", is_running: true, instance_label: "Live X" }),
+    ];
+    const groups = groupSessionsBy(sessions, "cli");
+    expect(groups[0][0]).toBe("Live X");
+    expect(groups[1][0]).toBe("History · projA");
+  });
+
+  it("sorts running groups by updated_at desc", () => {
+    const sessions = [
+      makeSession({
+        id: "older",
+        is_running: true,
+        instance_label: "Older",
+        updated_at: "2026-05-23T09:00:00Z",
+      }),
+      makeSession({
+        id: "newer",
+        is_running: true,
+        instance_label: "Newer",
+        updated_at: "2026-05-23T11:00:00Z",
+      }),
+    ];
+    const groups = groupSessionsBy(sessions, "cli");
+    expect(groups[0][0]).toBe("Newer");
+    expect(groups[1][0]).toBe("Older");
+  });
+
+  it("falls back to short session id when instance_label is empty", () => {
+    const sessions = [
+      makeSession({
+        id: "abcdef0123456789",
+        is_running: true,
+        instance_label: "",
+      }),
+    ];
+    const groups = groupSessionsBy(sessions, "cli");
+    expect(groups[0][0]).toBe("abcdef01");
   });
 });
 

@@ -56,6 +56,32 @@ export function groupSessionsBy(
 ): [string, Session[]][] {
   if (groupBy === "none") return [["All Sessions", sessions]];
 
+  if (groupBy === "cli") {
+    const running: [string, Session[]][] = [];
+    const historyBuckets: Record<string, Session[]> = {};
+    for (const s of sessions) {
+      if (s.is_running) {
+        const label =
+          (s.instance_label && s.instance_label.trim()) ||
+          (s.id || "").slice(0, 8) ||
+          "(unknown)";
+        running.push([label, [s]]);
+      } else {
+        const projectKey = `History · ${s.group || "General"}`;
+        (historyBuckets[projectKey] ??= []).push(s);
+      }
+    }
+    running.sort((a, b) => {
+      const ua = a[1][0].updated_at || "";
+      const ub = b[1][0].updated_at || "";
+      return ub.localeCompare(ua);
+    });
+    const history = Object.entries(historyBuckets).sort(
+      (a, b) => b[1].length - a[1].length,
+    );
+    return [...running, ...history];
+  }
+
   const groups: Record<string, Session[]> = {};
   for (const s of sessions) {
     let key: string;
