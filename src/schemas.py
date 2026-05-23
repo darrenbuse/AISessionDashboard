@@ -40,6 +40,10 @@ class SessionResponse(BaseModel):
     intent: str = ""
     source: str = "copilot"
     machine_name: str = ""
+    pid: int = 0
+    terminal_pid: int = 0
+    terminal_name: str = ""
+    instance_label: str = ""
 
 
 # ── Process map (/api/processes) ─────────────────────────────────────────────
