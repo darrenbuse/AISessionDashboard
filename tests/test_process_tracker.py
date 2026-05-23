@@ -1770,3 +1770,56 @@ class TestGetTmuxPaneMap:
         with patch("src.process_tracker.subprocess.run", return_value=fake_result):
             result = _get_tmux_pane_map()
         assert result == {35851: "DSX", 23192: "Neo4j"}
+
+
+# ---------------------------------------------------------------------------
+# warm_event_data_cache — populates _event_data_cache for every session on disk
+# ---------------------------------------------------------------------------
+
+
+class TestWarmEventDataCache:
+    def test_populates_cache_for_every_session_dir(self, tmp_path):
+        from src.process_tracker import _event_data_cache, warm_event_data_cache
+
+        for sid in ("alpha", "beta", "gamma"):
+            d = tmp_path / sid
+            d.mkdir()
+            (d / "events.jsonl").write_text(
+                '{"type":"session.start","data":{"context":{"cwd":"/x","branch":"main"}}}\n'
+                '{"type":"tool.execution_complete"}\n'
+            )
+
+        _event_data_cache.clear()
+        with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
+            count = warm_event_data_cache()
+        assert count == 3
+        assert set(_event_data_cache.keys()) == {"alpha", "beta", "gamma"}
+        assert _event_data_cache["alpha"].cwd == "/x"
+        assert _event_data_cache["alpha"].tool_calls == 1
+        _event_data_cache.clear()
+
+    def test_skips_entries_without_events_file(self, tmp_path):
+        from src.process_tracker import _event_data_cache, warm_event_data_cache
+
+        (tmp_path / "has_events").mkdir()
+        (tmp_path / "has_events" / "events.jsonl").write_text(
+            '{"type":"session.start","data":{"context":{"cwd":"/x"}}}\n'
+        )
+        (tmp_path / "no_events").mkdir()  # no events.jsonl
+        (tmp_path / "loose.txt").write_text("not a dir")
+
+        _event_data_cache.clear()
+        with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
+            count = warm_event_data_cache()
+        assert count == 1
+        assert "has_events" in _event_data_cache
+        assert "no_events" not in _event_data_cache
+        _event_data_cache.clear()
+
+    def test_returns_zero_when_dir_missing(self, tmp_path):
+        from src.process_tracker import warm_event_data_cache
+
+        missing = str(tmp_path / "does-not-exist")
+        with patch("src.process_tracker.EVENTS_DIR", missing):
+            count = warm_event_data_cache()
+        assert count == 0

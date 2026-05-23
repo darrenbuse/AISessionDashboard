@@ -60,6 +60,7 @@ from .process_tracker import (
     get_recent_output,
     get_running_sessions,
     get_session_event_data,
+    warm_event_data_cache,
 )
 from .schemas import (
     ActionResponse,
@@ -91,6 +92,20 @@ app = FastAPI(
     version=__version__,
     description="Monitor all your GitHub Copilot CLI sessions in real-time.",
 )
+
+
+@app.on_event("startup")
+def _warm_caches_in_background() -> None:
+    """Kick off event-data cache warm-up in a background thread.
+
+    Reading ~3GB of events.jsonl files takes ~25s. Doing it eagerly here
+    (off the request path) means the user's first /api/sessions call
+    hits a warm cache and returns in ~0.5s instead of waiting on disk.
+    """
+    import threading
+
+    t = threading.Thread(target=warm_event_data_cache, name="warm-event-data", daemon=True)
+    t.start()
 
 # ── Security ─────────────────────────────────────────────────────────────────
 

@@ -37,6 +37,7 @@ class EventData:
     branch: str = ""
     repository: str = ""
     intent: str = ""
+    lifecycle_timestamps: list[str] = field(default_factory=list)
 
 
 class BackgroundTask(TypedDict):

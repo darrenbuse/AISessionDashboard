@@ -303,21 +303,27 @@ def _match_process_to_session(creation_date_str):
         if not os.path.exists(events_file):
             continue
         try:
-            lifecycle_timestamps = []
-            with open(events_file, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        evt = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if evt.get("type") not in ("session.start", "session.resume"):
-                        continue
-                    ts = evt.get("timestamp", "")
-                    if ts:
-                        lifecycle_timestamps.append(ts)
+            # Prefer the cached lifecycle timestamps from _event_data_cache so
+            # we don't re-read every events.jsonl on every running-process scan.
+            cached = _event_data_cache.get(sid)
+            if cached is not None:
+                lifecycle_timestamps = cached.lifecycle_timestamps
+            else:
+                lifecycle_timestamps = []
+                with open(events_file, encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            evt = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if evt.get("type") not in ("session.start", "session.resume"):
+                            continue
+                        ts = evt.get("timestamp", "")
+                        if ts:
+                            lifecycle_timestamps.append(ts)
             if not lifecycle_timestamps:
                 continue
             for ts in lifecycle_timestamps:
@@ -714,6 +720,11 @@ def _read_event_data(session_id) -> EventData:
                             result.branch = ctx["branch"]
                         if ctx.get("repository"):
                             result.repository = ctx["repository"]
+                        # Capture lifecycle timestamp so _match_process_to_session
+                        # can reuse this scan instead of re-reading every file.
+                        ts = evt.get("timestamp", "")
+                        if ts:
+                            result.lifecycle_timestamps.append(ts)
                     except json.JSONDecodeError:
                         pass
                     continue
@@ -783,6 +794,31 @@ def _get_live_branch(cwd: str) -> str:
     except Exception as e:
         logger.debug("Error reading git HEAD for %s: %s", cwd, e)
     return ""
+
+
+def warm_event_data_cache() -> int:
+    """Pre-populate _event_data_cache for every session on disk.
+
+    Called once at server startup from a background thread so the user's
+    first /api/sessions call doesn't pay the ~26s cold-read cost of
+    scanning ~3GB of events.jsonl files. Returns the number of sessions
+    whose data was scanned and cached. Idempotent: re-running just
+    re-scans (closed sessions don't change, so reads stay cheap).
+    """
+    if not os.path.isdir(EVENTS_DIR):
+        return 0
+    count = 0
+    for sid in os.listdir(EVENTS_DIR):
+        events_file = os.path.join(EVENTS_DIR, sid, "events.jsonl")
+        if not os.path.exists(events_file):
+            continue
+        try:
+            _event_data_cache[sid] = _read_event_data(sid)
+            count += 1
+        except Exception as e:
+            logger.debug("warm-up: failed for %s: %s", sid, e)
+    logger.info("Event-data cache warmed for %d sessions", count)
+    return count
 
 
 def get_session_event_data(session_id, is_running=False) -> EventData:
