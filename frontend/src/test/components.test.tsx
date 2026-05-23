@@ -1295,11 +1295,9 @@ describe("SessionDetail", () => {
     expect(screen.queryByText(/Please review the diff/)).toBeNull();
     fireEvent.click(screen.getByText(/General Purpose Agent/));
     expect(screen.getByText(/CAPIError: 429 rate limited/)).toBeInTheDocument();
-    // Input — prompt section header is visible, body is collapsed by default
-    expect(screen.getByText(/📥 Input — prompt/)).toBeInTheDocument();
-    expect(screen.queryByText(/Please review the diff/)).toBeNull();
-    fireEvent.click(screen.getByText(/📥 Input — prompt/));
+    // Prompt is shown in the chronological conversation timeline, labelled INPUT
     expect(screen.getByText(/Please review the diff and report any issues/)).toBeInTheDocument();
+    expect(screen.getByText(/input/i)).toBeInTheDocument();
   });
 
   it("shows the Output section open by default with full LLM messages", async () => {
@@ -1343,8 +1341,9 @@ describe("SessionDetail", () => {
       expect(screen.getByText(/Code Review/)).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText(/Code Review/));
-    // Output section is open by default — message text visible without extra click
-    expect(screen.getByText(/💬 Output \(1 message\)/)).toBeInTheDocument();
+    // In the chronological timeline each LLM message is labelled "output"
+    // and its full content is rendered inline (not behind a disclosure).
+    expect(screen.getByText(/💬 output/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Found a real edge case in the parser/),
     ).toBeInTheDocument();

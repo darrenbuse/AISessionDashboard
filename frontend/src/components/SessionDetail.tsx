@@ -13,7 +13,6 @@ import type {
   SessionEventLog,
   EventLogEntry,
   SubagentLog,
-  SubagentMessage,
 } from "../types";
 import { formatRelativeTime } from "../utils/helpers";
 
@@ -387,27 +386,23 @@ function Disclosure({
   );
 }
 
-function MessageBlock({ msg }: { msg: SubagentMessage }) {
+function ConversationEntry({
+  kind,
+  timestamp,
+  content,
+}: {
+  kind: "input" | "output";
+  timestamp: string;
+  content: string;
+}) {
+  const label = kind === "input" ? "📥 input" : "💬 output";
   return (
-    <div style={{ marginBottom: 8 }}>
-      <div style={{ fontSize: 10, color: "var(--text2)", marginBottom: 2 }} title={msg.timestamp}>
-        {formatClock(msg.timestamp)}
+    <div>
+      <div className="conv-label" title={timestamp}>
+        <span className="conv-label-kind">{label}</span>
+        <span>{formatClock(timestamp)}</span>
       </div>
-      <div
-        style={{
-          padding: "8px 10px",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 4,
-          fontSize: 13,
-          color: "var(--text1)",
-          whiteSpace: "pre-wrap",
-          overflowX: "auto",
-          lineHeight: 1.4,
-        }}
-      >
-        {msg.content}
-      </div>
+      <div className={`conv-entry conv-entry-${kind}`}>{content}</div>
     </div>
   );
 }
@@ -431,7 +426,6 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
   // Use the real total event count if the backend supplied it; otherwise
   // fall back to the length of the (capped) events list.
   const eventCount = sub.total_events || sub.events.length;
-  const messageCount = sub.messages?.length ?? 0;
   return (
     <div style={{ marginTop: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
       <div
@@ -481,47 +475,38 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
             </div>
           )}
 
-          {/* 💬 Output — the agent's substantive LLM messages. Open by
-              default because this is what the user usually wants to read. */}
-          {messageCount > 0 ? (
-            <Disclosure
-              label={`💬 Output (${messageCount} message${messageCount === 1 ? "" : "s"})`}
-              defaultOpen={true}
-            >
-              {sub.messages.map((m, i) => (
-                <MessageBlock key={`${m.timestamp}-${i}`} msg={m} />
-              ))}
-            </Disclosure>
-          ) : (
-            <div style={{ color: "var(--text2)", fontSize: 12, marginBottom: 6 }}>
-              💬 Output: (no substantive messages from this agent yet)
-            </div>
-          )}
-
-          {/* 📥 Input — the prompt the parent sent. Collapsed by default
-              (it's reference material; user usually wants Output first). */}
-          {sub.prompt && (
-            <Disclosure label={`📥 Input — prompt (${sub.prompt.length} chars)`}>
-              <pre
-                style={{
-                  padding: "8px 10px",
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 4,
-                  fontSize: 12,
-                  fontFamily: "'Cascadia Code','Fira Code',monospace",
-                  color: "var(--text1)",
-                  whiteSpace: "pre-wrap",
-                  overflowX: "auto",
-                  maxHeight: 320,
-                  overflowY: "auto",
-                  margin: 0,
-                }}
-              >
-                {sub.prompt}
-              </pre>
-            </Disclosure>
-          )}
+          {/* Chronological conversation: prompt (input) interleaved with
+              the agent's assistant messages (output), each colour-coded so
+              you can scan input-vs-output at a glance. */}
+          {(() => {
+            const conv: Array<{ kind: "input" | "output"; timestamp: string; content: string }> = [];
+            if (sub.prompt) {
+              conv.push({ kind: "input", timestamp: sub.started_at, content: sub.prompt });
+            }
+            for (const m of sub.messages ?? []) {
+              conv.push({ kind: "output", timestamp: m.timestamp, content: m.content });
+            }
+            conv.sort((a, b) => (a.timestamp || "").localeCompare(b.timestamp || ""));
+            if (conv.length === 0) {
+              return (
+                <div style={{ color: "var(--text2)", fontSize: 12, marginBottom: 8 }}>
+                  No prompt or LLM output captured yet.
+                </div>
+              );
+            }
+            return (
+              <div style={{ marginBottom: 6 }}>
+                {conv.map((c, i) => (
+                  <ConversationEntry
+                    key={`${c.timestamp}-${i}`}
+                    kind={c.kind}
+                    timestamp={c.timestamp}
+                    content={c.content}
+                  />
+                ))}
+              </div>
+            );
+          })()}
 
           {/* ⚙️ Activity log — tool calls and other timestamped events.
               Collapsed by default; expand to see what the agent did along

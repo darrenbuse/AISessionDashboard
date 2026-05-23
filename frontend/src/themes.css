@@ -519,6 +519,34 @@ button.hamburger-item {
   padding: 8px 0 2px 0; border-bottom: 1px solid var(--border); margin-top: 4px;
 }
 
+/* Subagent conversation timeline — colour-coded chat-style boxes.
+   Input (prompt from the parent) is blue-tinted; output (LLM messages)
+   are green-tinted. */
+.conv-entry {
+  padding: 8px 10px;
+  border-radius: 4px;
+  border-left: 3px solid var(--border);
+  background: var(--surface);
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 320px;
+  overflow-y: auto;
+  line-height: 1.4;
+}
+.conv-entry-input  { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.conv-entry-output { border-left-color: var(--green);  background: color-mix(in srgb, var(--green)  7%, var(--surface)); }
+.conv-label {
+  font-size: 10px; color: var(--text2); margin-bottom: 3px;
+  display: flex; gap: 6px; align-items: center;
+  font-family: 'Cascadia Code','Fira Code',monospace;
+}
+.conv-label-kind { text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+.conv-entry-input  .conv-label-kind { color: var(--accent); }
+.conv-entry-output .conv-label-kind { color: var(--green); }
+
 /* Compact tile-grid: denser minmax and tighter gap. Used by the CLI Running
    strip where each tile represents one live process and we want to fit as
    many as possible on screen without scroll. */
