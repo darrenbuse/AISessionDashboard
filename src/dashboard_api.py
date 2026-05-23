@@ -308,6 +308,13 @@ def _enrich_session(s: dict, proc: ProcessInfo | None, evt: EventData) -> dict:
     s["tool_calls"] = evt.tool_calls
     s["subagent_runs"] = evt.subagent_runs
     s["intent"] = evt.intent
+    # Surface the last tool-output timestamp on running sessions so cards
+    # can show "last output Xm ago" — useful for spotting hangs at a glance.
+    # Skip closed sessions to avoid scanning hundreds of events.jsonl files.
+    if proc is not None:
+        _, s["last_output_at"] = get_recent_output(s["id"])
+    else:
+        s["last_output_at"] = ""
     apply_instance_fields(s, proc)
 
     # Don't send large text fields to the client

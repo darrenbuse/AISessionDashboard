@@ -40,6 +40,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     terminal_pid: 0,
     terminal_name: "",
     instance_label: "",
+    last_output_at: "",
     ...overrides,
   };
 }

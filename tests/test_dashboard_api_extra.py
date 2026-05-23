@@ -307,3 +307,41 @@ class TestEnrichSessionInstanceFields:
         assert out["terminal_pid"] == 0
         assert out["terminal_name"] == ""
         assert out["instance_label"] == ""
+
+    def test_running_session_exposes_last_output_at(self):
+        """Running sessions surface the timestamp of their last tool output
+        so cards can show 'last output Xm ago' at a glance."""
+        from src.dashboard_api import _enrich_session
+
+        proc = ProcessInfo(pid=70577)
+        evt = EventData()
+        s = {
+            "id": "sess-live",
+            "summary": "Working",
+            "updated_at": "2026-05-23T10:00:00Z",
+            "created_at": "2026-05-23T09:00:00Z",
+            "cwd": "/Users/x/proj",
+        }
+        with patch(
+            "src.dashboard_api.get_recent_output",
+            return_value=(["line"], "2026-05-23T11:42:00Z"),
+        ):
+            out = _enrich_session(s, proc, evt)
+        assert out["last_output_at"] == "2026-05-23T11:42:00Z"
+
+    def test_closed_session_has_empty_last_output_at(self):
+        """Closed sessions don't trigger an events.jsonl scan — empty string."""
+        from src.dashboard_api import _enrich_session
+
+        evt = EventData()
+        s = {
+            "id": "sess-closed",
+            "summary": "Past",
+            "updated_at": "2026-05-22T10:00:00Z",
+            "created_at": "2026-05-22T09:00:00Z",
+            "cwd": "/Users/x/proj",
+        }
+        with patch("src.dashboard_api.get_recent_output") as ro:
+            out = _enrich_session(s, None, evt)
+            ro.assert_not_called()
+        assert out["last_output_at"] == ""

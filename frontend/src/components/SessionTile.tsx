@@ -5,6 +5,7 @@
 import type { Session, ProcessInfo } from "../types";
 import { COPY_FEEDBACK_MS } from "../constants";
 import { TILE_STATE_CLASS } from "../utils";
+import { formatRelativeTime } from "../utils/helpers";
 import { useAppState, useAppDispatch } from "../state";
 import { focusSession, killSession } from "../api";
 import { showToast } from "./Toast";
@@ -100,6 +101,17 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
       {s.recent_activity && (
         <div className="tile-subtitle" style={{ color: "var(--accent)" }} data-tip={`Latest checkpoint: ${s.recent_activity}`}>
           {s.recent_activity}
+        </div>
+      )}
+
+      {/* Last tool output timestamp (running sessions only) */}
+      {s.last_output_at && (
+        <div
+          className="tile-subtitle"
+          style={{ color: "var(--text2)" }}
+          data-tip={`Last tool output: ${s.last_output_at}`}
+        >
+          📟 last output {formatRelativeTime(s.last_output_at)}
         </div>
       )}
 

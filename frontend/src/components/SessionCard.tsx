@@ -9,6 +9,7 @@
 import type { Session, ProcessInfo } from "../types";
 import { COPY_FEEDBACK_MS } from "../constants";
 import { STATE_LABELS, STATE_BADGE_CLASS, listCardClass } from "../utils";
+import { formatRelativeTime } from "../utils/helpers";
 import { useAppState, useAppDispatch } from "../state";
 import { focusSession, killSession } from "../api";
 import { showToast } from "./Toast";
@@ -68,6 +69,14 @@ export default function SessionCard({ session: s, processInfo }: SessionCardProp
           {/* Timestamp */}
           <div className="session-time" data-tip={`Last updated: ${s.updated_at}`}>
             started {s.created_ago}
+            {s.last_output_at && (
+              <span
+                style={{ marginLeft: 8, color: "var(--text2)" }}
+                data-tip={`Last tool output: ${s.last_output_at}`}
+              >
+                · 📟 {formatRelativeTime(s.last_output_at)}
+              </span>
+            )}
           </div>
 
           {/* Title row */}

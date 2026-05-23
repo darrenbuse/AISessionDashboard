@@ -58,6 +58,7 @@ export interface Session {
   terminal_pid: number;
   terminal_name: string;
   instance_label: string;
+  last_output_at: string;
 }
 
 /** Checkpoint detail returned within GET /api/session/:id. */

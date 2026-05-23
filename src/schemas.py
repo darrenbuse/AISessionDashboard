@@ -44,6 +44,7 @@ class SessionResponse(BaseModel):
     terminal_pid: int = 0
     terminal_name: str = ""
     instance_label: str = ""
+    last_output_at: str = ""
 
 
 # ── Process map (/api/processes) ─────────────────────────────────────────────
