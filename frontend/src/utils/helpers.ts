@@ -52,7 +52,7 @@ export function groupSessions(
  */
 export function groupSessionsBy(
   sessions: Session[],
-  groupBy: "none" | "project" | "machine",
+  groupBy: "none" | "project" | "machine" | "cli",
 ): [string, Session[]][] {
   if (groupBy === "none") return [["All Sessions", sessions]];
 

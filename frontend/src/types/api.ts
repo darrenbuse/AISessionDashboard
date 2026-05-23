@@ -54,6 +54,10 @@ export interface Session {
   intent: string;
   source: "copilot" | "claude";
   machine_name: string;
+  pid: number;
+  terminal_pid: number;
+  terminal_name: string;
+  instance_label: string;
 }
 
 /** Checkpoint detail returned within GET /api/session/:id. */

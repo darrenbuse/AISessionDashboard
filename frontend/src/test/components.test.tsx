@@ -36,6 +36,10 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     intent: "",
     source: "copilot",
     machine_name: "",
+    pid: 0,
+    terminal_pid: 0,
+    terminal_name: "",
+    instance_label: "",
     ...overrides,
   };
 }

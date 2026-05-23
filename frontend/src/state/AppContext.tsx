@@ -32,10 +32,10 @@ import type { Session, ProcessMap } from "../types";
 
 export type Tab = "active" | "previous" | "timeline" | "files";
 export type View = "tile" | "list";
-export type GroupBy = "none" | "project" | "machine";
+export type GroupBy = "none" | "project" | "machine" | "cli";
 
 const VALID_VIEWS: View[] = ["tile", "list"];
-const VALID_GROUP_BY: GroupBy[] = ["none", "project", "machine"];
+const VALID_GROUP_BY: GroupBy[] = ["none", "project", "machine", "cli"];
 
 function safeParseStarred(): Set<string> {
   try {
