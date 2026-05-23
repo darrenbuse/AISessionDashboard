@@ -23,10 +23,6 @@ logger = logging.getLogger(__name__)
 
 EVENTS_DIR = SESSION_STATE_DIR
 
-# How much of the file to read from the tail. 1 MiB comfortably covers
-# hundreds of recent events without blowing memory for multi-GB files.
-TAIL_BYTES = 1024 * 1024
-
 # Event types that are noisy / structural and not interesting in a log view.
 _SKIP_TYPES = frozenset(
     {
@@ -119,25 +115,20 @@ def _ms_between(start_iso: str, end_iso: str) -> int | None:
         return None
 
 
-def _read_tail_lines(path: str, max_bytes: int = TAIL_BYTES) -> list[str]:
-    """Read the last <max_bytes> of `path` and return non-empty lines.
+def _read_all_lines(path: str) -> list[str]:
+    """Read every non-empty line of `path`.
 
-    Discards the first line of a mid-file seek (probably truncated).
+    We read the full file (not just a tail window) so the user sees every
+    background task that was ever dispatched in this session, not just
+    recent ones. Even the biggest sessions in the wild parse in well under
+    a second, so this is cheap on the detail-modal click path.
     """
     try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            read_from = max(0, size - max_bytes)
-            f.seek(read_from)
-            chunk = f.read().decode("utf-8", errors="replace")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return [ln.strip() for ln in f if ln.strip()]
     except OSError as e:
         logger.debug("event_log: failed to read %s: %s", path, e)
         return []
-    raw = [ln.strip() for ln in chunk.split("\n") if ln.strip()]
-    if read_from > 0 and raw:
-        raw = raw[1:]
-    return raw
 
 
 def get_session_event_log(
@@ -155,7 +146,7 @@ def get_session_event_log(
     if not os.path.exists(events_file):
         return SessionEventLog()
 
-    raw_lines = _read_tail_lines(events_file)
+    raw_lines = _read_all_lines(events_file)
     if not raw_lines:
         return SessionEventLog()
 

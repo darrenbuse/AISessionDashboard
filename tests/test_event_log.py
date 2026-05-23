@@ -1,6 +1,7 @@
 """Tests for the session event-log parser."""
 
 import json
+import os
 
 import pytest
 
@@ -277,6 +278,83 @@ def test_limit_main_keeps_most_recent_entries(tmp_path, monkeypatch):
     # Most recent kept (msg 119 is the last by timestamp)
     assert log.main[-1].summary == "msg 119"
     assert log.main[0].summary == "msg 70"
+
+
+def test_subagents_from_start_of_long_file_are_surfaced(tmp_path, monkeypatch):
+    """Subagents dispatched near the start of a large events.jsonl must still
+    appear in the log, even if their lifecycle events fall outside the
+    most-recent main-log window."""
+    from src import event_log
+
+    events = [
+        # Ancient subagent right at the start, before lots of activity
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T08:00:00.000Z",
+            "data": {
+                "toolCallId": "ancient-agent",
+                "agentName": "old-agent",
+                "agentDisplayName": "Ancient Agent",
+                "agentDescription": "Did stuff long ago",
+            },
+        },
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T08:00:01.000Z",
+            "agentId": "ancient-agent",
+            "data": {"toolCallId": "old-t1", "toolName": "view", "arguments": {"path": "/old.py"}},
+        },
+        {
+            "type": "tool.execution_complete",
+            "timestamp": "2026-05-23T08:00:01.500Z",
+            "agentId": "ancient-agent",
+            "data": {"toolCallId": "old-t1", "success": True},
+        },
+        {
+            "type": "subagent.completed",
+            "timestamp": "2026-05-23T08:00:02.000Z",
+            "data": {"toolCallId": "ancient-agent"},
+        },
+    ]
+    # Push the file past 1.2 MiB so the ancient subagent at the start falls
+    # outside the legacy 1 MiB tail window — proves we're reading the full
+    # file for subagent metadata, not just the tail.
+    big_filler = "x" * 2000
+    for i in range(700):
+        events.append({
+            "type": "user.message",
+            "timestamp": f"2026-05-23T09:{(i // 60):02d}:{(i % 60):02d}.000Z",
+            "data": {"content": f"filler-{i}-{big_filler}"},
+        })
+    # A recent subagent at the end
+    events.append({
+        "type": "subagent.started",
+        "timestamp": "2026-05-23T10:00:00.000Z",
+        "data": {
+            "toolCallId": "recent-agent",
+            "agentName": "fresh-agent",
+            "agentDisplayName": "Recent Agent",
+        },
+    })
+
+    _write_events(tmp_path, "sess-historic", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    # Sanity-check: file is bigger than the legacy tail window
+    file_size = os.path.getsize(os.path.join(str(tmp_path), "sess-historic", "events.jsonl"))
+    assert file_size > 1_200_000, f"test setup error: file only {file_size} bytes"
+
+    log = get_session_event_log("sess-historic")
+    agent_ids = [s.agent_id for s in log.subagents]
+    assert "ancient-agent" in agent_ids
+    assert "recent-agent" in agent_ids
+    ancient = next(s for s in log.subagents if s.agent_id == "ancient-agent")
+    assert ancient.agent_name == "Ancient Agent"
+    assert ancient.agent_description == "Did stuff long ago"
+    assert ancient.completed_at == "2026-05-23T08:00:02.000Z"
+    # The tool call that ran inside the ancient subagent is still attached
+    assert len(ancient.events) == 1
+    assert "view" in ancient.events[0].summary
 
 
 def test_malformed_lines_skipped(tmp_path, monkeypatch):
