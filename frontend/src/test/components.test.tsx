@@ -442,6 +442,15 @@ describe("TabBar", () => {
     renderWithProvider(<TabBar activeCount={0} previousCount={0} />);
     expect(screen.getByText(/Notifications/)).toBeInTheDocument();
   });
+
+  it("offers a CLI instance group-by option", () => {
+    renderWithProvider(<TabBar activeCount={3} previousCount={5} />);
+    const select = screen.getByRole("combobox") as HTMLSelectElement;
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).toContain("cli");
+    const cliOption = Array.from(select.options).find((o) => o.value === "cli");
+    expect(cliOption?.textContent).toMatch(/CLI instance/i);
+  });
 });
 
 // ── Tooltip ──────────────────────────────────────────────────────────────────

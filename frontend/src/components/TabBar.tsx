@@ -96,6 +96,7 @@ export default function TabBar({ activeCount, previousCount }: TabBarProps) {
             <option value="none">No grouping</option>
             <option value="project">Group by project</option>
             <option value="machine">Group by machine</option>
+            <option value="cli">Group by CLI instance</option>
           </select>
         )}
 
