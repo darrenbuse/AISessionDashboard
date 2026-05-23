@@ -97,6 +97,30 @@ class TurnResponse(BaseModel):
     timestamp: str | None = None
 
 
+class EventLogEntryResponse(BaseModel):
+    timestamp: str = ""
+    type: str = ""
+    summary: str = ""
+    tool_call_id: str = ""
+    duration_ms: int | None = None
+    success: bool | None = None
+    agent_id: str = ""
+
+
+class SubagentLogResponse(BaseModel):
+    agent_id: str = ""
+    agent_name: str = ""
+    agent_description: str = ""
+    started_at: str = ""
+    completed_at: str = ""
+    events: list[EventLogEntryResponse] = Field(default_factory=list)
+
+
+class SessionEventLogResponse(BaseModel):
+    main: list[EventLogEntryResponse] = Field(default_factory=list)
+    subagents: list[SubagentLogResponse] = Field(default_factory=list)
+
+
 class ToolCountResponse(BaseModel):
     name: str
     count: int
@@ -110,6 +134,7 @@ class SessionDetailResponse(BaseModel):
     recent_output_at: str = ""
     tool_counts: list[ToolCountResponse] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
+    events: SessionEventLogResponse = Field(default_factory=SessionEventLogResponse)
 
 
 # ── Files (/api/files) ──────────────────────────────────────────────────────

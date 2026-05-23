@@ -343,6 +343,77 @@ class TestApiSessionDetail:
         data = resp.json()
         assert data["turns"][0]["timestamp"] == "2026-01-01T00:00:30Z"
 
+    def test_event_log_returned_in_detail(self, client, populated_db, tmp_path):
+        """The detail endpoint returns a timestamped event log split between
+        main process and subagents (read from the session's events.jsonl)."""
+        import json as _json
+
+        _conn, db_path = populated_db
+        session_dir = tmp_path / "sess-1"
+        session_dir.mkdir()
+        events = [
+            {
+                "type": "tool.execution_start",
+                "timestamp": "2026-05-23T10:00:00.000Z",
+                "data": {"toolCallId": "t1", "toolName": "view", "arguments": {"path": "/a.py"}},
+            },
+            {
+                "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T10:00:00.250Z",
+                "data": {"toolCallId": "t1", "success": True},
+            },
+            {
+                "type": "subagent.started",
+                "timestamp": "2026-05-23T10:00:01.000Z",
+                "data": {
+                    "toolCallId": "agent-1",
+                    "agentName": "code-review",
+                    "agentDisplayName": "Code Review",
+                    "agentDescription": "Reviews diff",
+                },
+            },
+            {
+                "type": "tool.execution_start",
+                "timestamp": "2026-05-23T10:00:02.000Z",
+                "agentId": "agent-1",
+                "data": {"toolCallId": "t2", "toolName": "bash", "arguments": {"command": "git diff"}},
+            },
+            {
+                "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T10:00:02.500Z",
+                "agentId": "agent-1",
+                "data": {"toolCallId": "t2", "success": True},
+            },
+        ]
+        with open(session_dir / "events.jsonl", "w") as f:
+            for evt in events:
+                f.write(_json.dumps(evt) + "\n")
+
+        with (
+            patch("src.dashboard_api.DB_PATH", db_path),
+            patch("src.dashboard_api.get_recent_output", return_value=(["line"], "")),
+            patch("src.event_log.EVENTS_DIR", str(tmp_path)),
+        ):
+            resp = client.get("/api/session/sess-1")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "events" in data
+        events_out = data["events"]
+        assert "main" in events_out and "subagents" in events_out
+        main = events_out["main"]
+        assert len(main) >= 2  # view tool + subagent.started
+        # main view tool has a duration from pairing
+        view_entry = next(e for e in main if "view" in e.get("summary", ""))
+        assert view_entry["duration_ms"] == 250
+        # subagent entry shows up too
+        subs = events_out["subagents"]
+        assert len(subs) == 1
+        assert subs[0]["agent_name"] == "Code Review"
+        assert subs[0]["agent_description"] == "Reviews diff"
+        assert len(subs[0]["events"]) == 1
+        assert "bash" in subs[0]["events"][0]["summary"]
+        assert subs[0]["events"][0]["duration_ms"] == 500
+
     def test_recent_output_at_exposed(self, client, populated_db):
         _conn, db_path = populated_db
         with (

@@ -52,6 +52,7 @@ from .constants import (
     SESSION_STORE_DB,
     VERSION_CACHE_TTL,
 )
+from .event_log import get_session_event_log
 from .grouping import get_group_name
 from .instance_label import apply_instance_fields
 from .models import EventData, ProcessInfo, VersionCache
@@ -528,6 +529,7 @@ def api_session_detail(session_id: str):
             "recent_output_at": ro_at,
             "tool_counts": [{"name": k, "count": v} for k, v in tool_counter.most_common(10)],
             "files": [],
+            "events": asdict(get_session_event_log(session_id)),
         }
     try:
         checkpoints = db.execute(
@@ -580,6 +582,7 @@ def api_session_detail(session_id: str):
         "recent_output_at": ro_at,
         "tool_counts": tool_counts,
         "files": [r["file_path"] for r in files],
+        "events": asdict(get_session_event_log(session_id)),
     }
 
 
