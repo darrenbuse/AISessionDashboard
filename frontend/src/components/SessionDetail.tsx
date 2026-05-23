@@ -59,12 +59,12 @@ export default function SessionDetail({ sessionId }: SessionDetailProps) {
 
   return (
     <>
-      <CheckpointsSection checkpoints={data.checkpoints} sessionId={sessionId} />
       <RefsSection refs={data.refs} />
       <EventLogSection events={events} />
       <RecentOutputSection lines={data.recent_output} lastAt={data.recent_output_at} />
       <TurnsSection turns={data.turns} />
       <ToolCountsSection toolCounts={data.tool_counts} />
+      <CheckpointsSection checkpoints={data.checkpoints} sessionId={sessionId} />
     </>
   );
 }
@@ -356,7 +356,9 @@ function EventLogRow({ entry }: { entry: EventLogEntry }) {
 }
 
 function SubagentBlock({ sub }: { sub: SubagentLog }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Collapsed by default — the main log is usually enough; users expand
+  // a specific subagent when they want its detail.
+  const [collapsed, setCollapsed] = useState(true);
   const startedClock = formatClock(sub.started_at);
   const isComplete = !!sub.completed_at;
   const totalMs = isComplete && sub.started_at

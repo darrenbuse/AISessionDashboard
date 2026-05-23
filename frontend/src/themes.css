@@ -569,12 +569,13 @@ button.hamburger-item {
 /* ===== DETAIL MODAL ===== */
 .detail-modal-overlay {
   display: none; position: fixed; inset: 0; background: var(--modal-overlay);
-  z-index: 200; align-items: flex-start; justify-content: center; padding-top: 60px;
+  z-index: 200; align-items: flex-start; justify-content: center; padding-top: 5vh;
 }
 .detail-modal-overlay.open { display: flex; }
 .detail-modal {
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-  padding: 24px; max-width: 700px; width: 95%; max-height: 80vh; overflow-y: auto;
+  padding: 24px; width: 75vw; max-width: 1600px; min-width: 480px;
+  height: 85vh; max-height: 85vh; overflow-y: auto;
   box-shadow: 0 16px 48px rgba(0,0,0,0.3);
 }
 .detail-modal-header { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }

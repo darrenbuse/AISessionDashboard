@@ -1230,8 +1230,13 @@ describe("SessionDetail", () => {
       expect(screen.getByText(/Looking at file foo\.py/)).toBeInTheDocument();
       expect(screen.getByText(/Background tasks/)).toBeInTheDocument();
       expect(screen.getByText(/Code Review/)).toBeInTheDocument();
-      expect(screen.getByText(/bash command=git diff/)).toBeInTheDocument();
     });
+    // Subagent block is collapsed by default — its events are NOT in the DOM
+    expect(screen.queryByText(/bash command=git diff/)).toBeNull();
+
+    // Clicking the subagent header expands it and reveals its events
+    fireEvent.click(screen.getByText(/Code Review/));
+    expect(screen.getByText(/bash command=git diff/)).toBeInTheDocument();
   });
 
   it("does not render Activity log section when events is empty", async () => {
