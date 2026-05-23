@@ -289,7 +289,7 @@ class TestEnrichSessionInstanceFields:
         assert out["pid"] == 70577
         assert out["terminal_pid"] == 999
         assert out["terminal_name"] == "iTerm"
-        assert out["instance_label"] == "Design DSL for Bicep Generation"
+        assert out["instance_label"] == "iTerm · Design DSL for Bicep Generation"
 
     def test_closed_session_gets_zero_instance_fields(self):
         from src.dashboard_api import _enrich_session

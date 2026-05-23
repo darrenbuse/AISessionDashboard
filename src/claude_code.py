@@ -520,6 +520,8 @@ def _get_running_claude_windows() -> dict[str, ProcessInfo]:
 
 def _get_running_claude_unix() -> dict[str, ProcessInfo]:
     """Find running claude processes on macOS/Linux via ps."""
+    from .process_tracker import _get_tmux_pane_map
+
     result = subprocess.run(
         ["ps", "axo", "pid,ppid,command"],
         capture_output=True,
@@ -529,6 +531,8 @@ def _get_running_claude_unix() -> dict[str, ProcessInfo]:
     )
     if result.returncode != 0 or not result.stdout.strip():
         return {}
+
+    tmux_panes = _get_tmux_pane_map()
 
     sessions: dict[str, ProcessInfo] = {}
     for line in result.stdout.strip().split("\n")[1:]:
@@ -545,12 +549,18 @@ def _get_running_claude_unix() -> dict[str, ProcessInfo]:
             continue
         cmd = parts[2]
 
-        # Walk up process tree to find terminal PID
+        # Walk up process tree to find terminal PID. Tmux panes win over
+        # the host terminal app because the window name is the unit the
+        # user thinks in.
         terminal_pid = 0
         terminal_name = ""
         try:
             cur_ppid = ppid
             for _ in range(5):
+                if cur_ppid in tmux_panes:
+                    terminal_pid = cur_ppid
+                    terminal_name = tmux_panes[cur_ppid]
+                    break
                 parent_result = subprocess.run(
                     ["ps", "-p", str(cur_ppid), "-o", "ppid=,comm="],
                     capture_output=True,

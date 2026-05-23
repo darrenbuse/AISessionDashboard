@@ -4,7 +4,7 @@ from src.models import ProcessInfo
 
 
 def test_build_instance_label_uses_summary_when_present():
-    proc = ProcessInfo(pid=12345, terminal_pid=999, terminal_name="iTerm")
+    proc = ProcessInfo(pid=12345)
     session = {"id": "abc123def456", "summary": "Design DSL"}
     assert build_instance_label(session, proc) == "Design DSL"
 
@@ -33,7 +33,7 @@ def test_apply_instance_fields_populates_running_fields():
     assert s["pid"] == 12345
     assert s["terminal_pid"] == 999
     assert s["terminal_name"] == "iTerm"
-    assert s["instance_label"] == "Design DSL"
+    assert s["instance_label"] == "iTerm · Design DSL"
 
 
 def test_apply_instance_fields_zeros_when_proc_is_none():
@@ -43,6 +43,25 @@ def test_apply_instance_fields_zeros_when_proc_is_none():
     assert s["terminal_pid"] == 0
     assert s["terminal_name"] == ""
     assert s["instance_label"] == ""
+
+
+def test_build_instance_label_prefixes_terminal_name():
+    """When the process lives in a tmux pane or named terminal, prefix the label."""
+    proc = ProcessInfo(pid=12345, terminal_pid=999, terminal_name="DSX")
+    session = {"id": "abc123", "summary": "Design DSL for Bicep Generation"}
+    assert build_instance_label(session, proc) == "DSX · Design DSL for Bicep Generation"
+
+
+def test_build_instance_label_prefix_uses_short_id_when_no_summary():
+    proc = ProcessInfo(pid=12345, terminal_name="DSX")
+    session = {"id": "abcdef0123456789", "summary": ""}
+    assert build_instance_label(session, proc) == "DSX · abcdef01"
+
+
+def test_build_instance_label_no_prefix_when_terminal_name_empty():
+    proc = ProcessInfo(pid=12345, terminal_name="")
+    session = {"id": "abc123", "summary": "Design DSL"}
+    assert build_instance_label(session, proc) == "Design DSL"
 
 
 def test_claude_unindexed_transcript_carries_instance_fields(tmp_path, monkeypatch):
@@ -66,7 +85,7 @@ def test_claude_unindexed_transcript_carries_instance_fields(tmp_path, monkeypat
     assert match["pid"] == 49378
     assert match["terminal_pid"] == 42
     assert match["terminal_name"] == "iTerm"
-    assert match["instance_label"] == "Investigate I2629"
+    assert match["instance_label"] == "iTerm · Investigate I2629"
 
 
 def test_claude_unindexed_transcript_zeros_when_not_running(tmp_path, monkeypatch):

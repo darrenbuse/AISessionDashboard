@@ -15,6 +15,7 @@ from src.process_tracker import (
     _get_running_sessions_unix,
     _get_running_sessions_windows,
     _get_session_state,
+    _get_tmux_pane_map,
     _match_process_to_session,
     _parse_iso_timestamp,
     _parse_mcp_servers,
@@ -766,6 +767,9 @@ class TestGetRunningSessionsUnix:
         call_count = [0]
 
         def run_side_effect(args, **kw):
+            if args and args[0] == "tmux":
+                # No tmux server running in this test environment
+                return MagicMock(returncode=1, stdout="")
             if "axo" in args:
                 return mock_ps
             call_count[0] += 1
@@ -1723,3 +1727,46 @@ class TestFocusSessionWindow:
             ok, msg = focus_session_window("sess-1")
         assert ok is False
         assert "not supported" in msg.lower()
+
+
+# ---------------------------------------------------------------------------
+# _get_tmux_pane_map
+# ---------------------------------------------------------------------------
+
+
+class TestGetTmuxPaneMap:
+    def test_parses_pane_pid_to_window_name(self):
+        sample = (
+            "35851 DSX\n"
+            "23192 Neo4j\n"
+            "5450 trial mq\n"  # whitespace in window name preserved
+            "46399 ESQL\n"
+        )
+        fake_result = MagicMock(returncode=0, stdout=sample)
+        with patch("src.process_tracker.subprocess.run", return_value=fake_result):
+            result = _get_tmux_pane_map()
+        assert result[35851] == "DSX"
+        assert result[23192] == "Neo4j"
+        assert result[5450] == "trial mq"
+        assert result[46399] == "ESQL"
+
+    def test_returns_empty_when_tmux_not_running(self):
+        # tmux returns nonzero when no server is running
+        fake_result = MagicMock(returncode=1, stdout="", stderr="no server running")
+        with patch("src.process_tracker.subprocess.run", return_value=fake_result):
+            result = _get_tmux_pane_map()
+        assert result == {}
+
+    def test_returns_empty_when_tmux_not_installed(self):
+        with patch(
+            "src.process_tracker.subprocess.run", side_effect=FileNotFoundError
+        ):
+            result = _get_tmux_pane_map()
+        assert result == {}
+
+    def test_skips_malformed_lines(self):
+        sample = "35851 DSX\nbogus_no_pid\n23192 Neo4j\n"
+        fake_result = MagicMock(returncode=0, stdout=sample)
+        with patch("src.process_tracker.subprocess.run", return_value=fake_result):
+            result = _get_tmux_pane_map()
+        assert result == {35851: "DSX", 23192: "Neo4j"}

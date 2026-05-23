@@ -243,6 +243,41 @@ def _parse_iso_timestamp(ts_str):
     return datetime.fromisoformat(ts_str)
 
 
+def _get_tmux_pane_map() -> dict[int, str]:
+    """Return a mapping of tmux pane PID → window name across all sessions.
+
+    Each entry is one tmux pane: its `pane_pid` (the shell PID running in the
+    pane) maps to the user-visible `window_name`. Returns {} when tmux is not
+    installed or no server is running. Cheap (single subprocess call), but
+    callers should reuse the result within one scan rather than re-querying.
+    """
+    try:
+        result = subprocess.run(
+            ["tmux", "list-panes", "-a", "-F", "#{pane_pid} #{window_name}"],
+            capture_output=True,
+            text=True,
+            timeout=PS_TIMEOUT,
+            check=False,
+        )
+    except (FileNotFoundError, OSError):
+        return {}
+    if result.returncode != 0 or not result.stdout.strip():
+        return {}
+    mapping: dict[int, str] = {}
+    for line in result.stdout.splitlines():
+        parts = line.strip().split(" ", 1)
+        if len(parts) < 2:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        window = parts[1].strip()
+        if window:
+            mapping[pid] = window
+    return mapping
+
+
 def _match_process_to_session(creation_date_str):
     """Match a copilot.exe process (without --resume) to a session by creation time.
 
@@ -401,6 +436,8 @@ def _get_running_sessions_unix() -> dict[str, ProcessInfo]:
     if result.returncode != 0 or not result.stdout.strip():
         return {}
 
+    tmux_panes = _get_tmux_pane_map()
+
     sessions: dict[str, ProcessInfo] = {}
     for line in result.stdout.strip().split("\n")[1:]:
         line = line.strip()
@@ -419,12 +456,18 @@ def _get_running_sessions_unix() -> dict[str, ProcessInfo]:
         lstart_str = " ".join(parts_line[2:7])
         cmd = parts_line[7]
 
-        # Walk up process tree to find terminal PID
+        # Walk up process tree to find terminal PID. Tmux panes win over
+        # the host terminal app because the window name is the unit the
+        # user thinks in.
         terminal_pid = 0
         terminal_name = ""
         try:
             cur_ppid = ppid
             for _ in range(MAX_UNIX_PARENT_DEPTH):
+                if cur_ppid in tmux_panes:
+                    terminal_pid = cur_ppid
+                    terminal_name = tmux_panes[cur_ppid]
+                    break
                 parent_result = subprocess.run(
                     ["ps", "-p", str(cur_ppid), "-o", "ppid=,comm="],
                     capture_output=True,

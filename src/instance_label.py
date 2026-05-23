@@ -14,16 +14,22 @@ def build_instance_label(session: dict, proc: ProcessInfo | None) -> str:
 
     Prefers the session summary so the dashboard headers read naturally
     ("Design DSL for Bicep Generation"). Falls back to the first 8
-    characters of the session id when no summary is available. Returns
-    "" when the session is not running.
+    characters of the session id when no summary is available. When the
+    parent terminal context is known (e.g. a tmux window name), it is
+    prefixed as "<terminal_name> · <body>". Returns "" when the session
+    is not running.
     """
     if proc is None:
         return ""
     summary = (session.get("summary") or "").strip()
     if summary:
-        return summary
-    sid = session.get("id") or ""
-    return sid[:SHORT_ID_LEN]
+        body = summary
+    else:
+        sid = session.get("id") or ""
+        body = sid[:SHORT_ID_LEN]
+    if proc.terminal_name:
+        return f"{proc.terminal_name} · {body}"
+    return body
 
 
 def apply_instance_fields(session: dict, proc: ProcessInfo | None) -> None:
