@@ -238,6 +238,206 @@ def test_subagent_events_grouped_under_their_agent(tmp_path, monkeypatch):
     assert sub.events[0].duration_ms == 1000
 
 
+def test_subagent_failed_marks_it_done_with_error(tmp_path, monkeypatch):
+    """subagent.failed closes out the subagent the same way completed does,
+    but flags status='failed' and surfaces the error message."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T19:02:30.000Z",
+            "data": {
+                "toolCallId": "agent-fail",
+                "agentName": "general-purpose",
+                "agentDisplayName": "General Purpose Agent",
+                "agentDescription": "Investigates X",
+            },
+        },
+        {
+            "type": "subagent.failed",
+            "timestamp": "2026-05-23T19:05:39.000Z",
+            "data": {
+                "toolCallId": "agent-fail",
+                "error": "CAPIError: 429 rate limited",
+            },
+        },
+    ]
+    _write_events(tmp_path, "sess-fail", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-fail")
+    assert len(log.subagents) == 1
+    sub = log.subagents[0]
+    assert sub.status == "failed"
+    assert sub.completed_at == "2026-05-23T19:05:39.000Z"
+    assert "429" in sub.error
+
+
+def test_subagent_completed_has_status_completed(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "agent-ok", "agentName": "x"},
+        },
+        {
+            "type": "subagent.completed",
+            "timestamp": "2026-05-23T10:01:00.000Z",
+            "data": {"toolCallId": "agent-ok"},
+        },
+    ]
+    _write_events(tmp_path, "sess-ok", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-ok")
+    assert log.subagents[0].status == "completed"
+    assert log.subagents[0].error == ""
+
+
+def test_subagent_total_events_counts_all_not_just_capped(tmp_path, monkeypatch):
+    """When a subagent has more events than the per-subagent cap, the
+    SubagentLog.total_events reflects the real total — not the capped
+    events list length — so the UI header reads 'N events' truthfully."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "busy-agent", "agentName": "busy"},
+        },
+    ]
+    # 50 paired tool calls inside this subagent — well above limit_subagent=30
+    for i in range(50):
+        events.append({
+            "type": "tool.execution_start",
+            "timestamp": f"2026-05-23T10:01:{i:02d}.000Z",
+            "agentId": "busy-agent",
+            "data": {"toolCallId": f"t{i}", "toolName": "view", "arguments": {"path": f"/f{i}.py"}},
+        })
+        events.append({
+            "type": "tool.execution_complete",
+            "timestamp": f"2026-05-23T10:01:{i:02d}.500Z",
+            "agentId": "busy-agent",
+            "data": {"toolCallId": f"t{i}", "success": True},
+        })
+    _write_events(tmp_path, "sess-busy", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-busy", limit_subagent=30)
+    sub = log.subagents[0]
+    assert sub.total_events == 50
+    assert len(sub.events) == 30  # capped list still capped
+
+
+def test_subagent_prompt_captured_from_task_tool_call(tmp_path, monkeypatch):
+    """The subagent's prompt lives on the parent's task-tool call, keyed by
+    toolCallId. The parser attaches it to the SubagentLog."""
+    from src import event_log
+
+    events = [
+        # Parent dispatches a task tool — this carries the prompt
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {
+                "toolCallId": "task-call-1",
+                "toolName": "task",
+                "arguments": {
+                    "name": "code-review",
+                    "prompt": "Review the recent diff and flag any logic errors.",
+                },
+            },
+        },
+        # The subagent.started event arrives with matching toolCallId
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.500Z",
+            "data": {
+                "toolCallId": "task-call-1",
+                "agentName": "code-review",
+                "agentDescription": "Reviews code",
+            },
+        },
+    ]
+    _write_events(tmp_path, "sess-prompt", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-prompt")
+    assert len(log.subagents) == 1
+    sub = log.subagents[0]
+    assert sub.prompt == "Review the recent diff and flag any logic errors."
+
+
+def test_subagent_prompt_empty_when_no_task_call(tmp_path, monkeypatch):
+    """A subagent.started without a preceding task-tool call still works;
+    the prompt is just empty."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "lone-agent", "agentName": "x"},
+        },
+    ]
+    _write_events(tmp_path, "sess-no-prompt", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-no-prompt")
+    assert log.subagents[0].prompt == ""
+
+
+def test_running_subagent_has_status_running(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "agent-live", "agentName": "x"},
+        },
+    ]
+    _write_events(tmp_path, "sess-live", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-live")
+    assert log.subagents[0].status == "running"
+
+
+def test_failed_subagents_sort_with_completed_not_running(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        # Failed one
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T08:00:00.000Z",
+            "data": {"toolCallId": "agent-fail", "agentName": "f"},
+        },
+        {
+            "type": "subagent.failed",
+            "timestamp": "2026-05-23T08:01:00.000Z",
+            "data": {"toolCallId": "agent-fail", "error": "boom"},
+        },
+        # Still-running one with older start
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T07:00:00.000Z",
+            "data": {"toolCallId": "agent-live", "agentName": "l"},
+        },
+    ]
+    _write_events(tmp_path, "sess-mix", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-mix")
+    # The still-running one (even though older) should sort before the failed one
+    assert [s.agent_id for s in log.subagents] == ["agent-live", "agent-fail"]
+
+
 def test_running_subagents_come_before_completed(tmp_path, monkeypatch):
     """Running subagents (no completed_at) appear first regardless of start
     time. Within each group, most-recent started_at wins."""

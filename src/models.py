@@ -99,6 +99,15 @@ class SubagentLog:
     agent_description: str = ""
     started_at: str = ""
     completed_at: str = ""
+    # Lifecycle state: "running" until a subagent.completed or subagent.failed
+    # event arrives. UI uses this to colour the header (running/done/failed).
+    status: str = "running"
+    # When the subagent failed, the parent-side error message.
+    error: str = ""
+    # The prompt the parent passed via its `task` tool call, keyed by toolCallId.
+    prompt: str = ""
+    # Real total event count for this subagent (events may be capped on the wire).
+    total_events: int = 0
     events: list[EventLogEntry] = field(default_factory=list)
 
 

@@ -1239,6 +1239,66 @@ describe("SessionDetail", () => {
     expect(screen.getByText(/bash command=git diff/)).toBeInTheDocument();
   });
 
+  it("renders failed subagent with status, error message, and prompt section", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        checkpoints: [],
+        refs: [],
+        turns: [],
+        recent_output: [],
+        tool_counts: [],
+        files: [],
+        events: {
+          main: [],
+          subagents: [
+            {
+              agent_id: "a-fail",
+              agent_name: "General Purpose Agent",
+              agent_description: "Investigates X",
+              started_at: "2026-05-23T19:02:30.000Z",
+              completed_at: "2026-05-23T19:05:39.000Z",
+              status: "failed",
+              error: "CAPIError: 429 rate limited",
+              prompt: "Please review the diff and report any issues.",
+              total_events: 47,
+              events: [
+                {
+                  timestamp: "2026-05-23T19:03:00.000Z",
+                  type: "tool.execution_start",
+                  summary: "view path=/a.py",
+                  tool_call_id: "t1",
+                  duration_ms: 200,
+                  success: true,
+                  agent_id: "a-fail",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    renderWithProvider(<SessionDetail sessionId="fail-test" />);
+    await waitFor(() => {
+      expect(screen.getByText(/General Purpose Agent/)).toBeInTheDocument();
+    });
+    // Status badge says "failed" (not "done")
+    expect(screen.getByText("failed")).toBeInTheDocument();
+    // Real event count from total_events, not the capped list length (1)
+    expect(screen.getByText(/47 events/)).toBeInTheDocument();
+    // Error + prompt only visible after expanding the subagent block
+    expect(screen.queryByText(/CAPIError: 429/)).toBeNull();
+    expect(screen.queryByText(/Please review the diff/)).toBeNull();
+    fireEvent.click(screen.getByText(/General Purpose Agent/));
+    expect(screen.getByText(/CAPIError: 429 rate limited/)).toBeInTheDocument();
+    // Prompt itself is in a nested collapsed section — header visible, body hidden
+    expect(screen.getByText(/prompt \(\d+ chars\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Please review the diff/)).toBeNull();
+    fireEvent.click(screen.getByText(/prompt \(\d+ chars\)/));
+    expect(screen.getByText(/Please review the diff and report any issues/)).toBeInTheDocument();
+  });
+
   it("does not render Activity log section when events is empty", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

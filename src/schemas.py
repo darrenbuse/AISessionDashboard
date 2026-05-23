@@ -113,6 +113,10 @@ class SubagentLogResponse(BaseModel):
     agent_description: str = ""
     started_at: str = ""
     completed_at: str = ""
+    status: str = "running"
+    error: str = ""
+    prompt: str = ""
+    total_events: int = 0
     events: list[EventLogEntryResponse] = Field(default_factory=list)
 
 

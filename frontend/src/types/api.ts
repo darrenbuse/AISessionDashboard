@@ -101,6 +101,10 @@ export interface SubagentLog {
   agent_description: string;
   started_at: string;
   completed_at: string;
+  status: "running" | "completed" | "failed" | string;
+  error: string;
+  prompt: string;
+  total_events: number;
   events: EventLogEntry[];
 }
 

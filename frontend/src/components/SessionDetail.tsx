@@ -311,6 +311,7 @@ const TYPE_ICON: Record<string, string> = {
   "user.message": "👤",
   "subagent.started": "🚀",
   "subagent.completed": "🎯",
+  "subagent.failed": "⚠️",
   "session.compaction_start": "🗜",
   "session.compaction_complete": "🗜",
   "session.task_complete": "✅",
@@ -359,11 +360,22 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
   // Collapsed by default — the main log is usually enough; users expand
   // a specific subagent when they want its detail.
   const [collapsed, setCollapsed] = useState(true);
+  const [showPrompt, setShowPrompt] = useState(false);
   const startedClock = formatClock(sub.started_at);
-  const isComplete = !!sub.completed_at;
-  const totalMs = isComplete && sub.started_at
+  const totalMs = sub.completed_at && sub.started_at
     ? Date.parse(sub.completed_at) - Date.parse(sub.started_at)
     : null;
+  const status = sub.status || (sub.completed_at ? "completed" : "running");
+  const statusColor =
+    status === "failed"
+      ? "var(--red, #e85555)"
+      : status === "completed"
+      ? "var(--green, #4caf50)"
+      : "var(--accent)";
+  const statusLabel = status === "completed" ? "done" : status;
+  // Use the real total event count if the backend supplied it; otherwise
+  // fall back to the length of the (capped) events list.
+  const eventCount = sub.total_events || sub.events.length;
   return (
     <div style={{ marginTop: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
       <div
@@ -387,24 +399,74 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
           {sub.agent_name || "(unknown agent)"}
           {sub.agent_description ? `: ${sub.agent_description.substring(0, 80)}` : ""}
         </strong>
-        <span style={{ color: isComplete ? "var(--green, #4caf50)" : "var(--accent)" }}>
-          {isComplete ? "done" : "running"}
-        </span>
+        <span style={{ color: statusColor, fontWeight: 600 }}>{statusLabel}</span>
         {totalMs != null && (
           <span style={{ color: "var(--text2)" }}>{formatDuration(totalMs)}</span>
         )}
-        <span style={{ color: "var(--text2)" }}>· {sub.events.length} events</span>
+        <span style={{ color: "var(--text2)" }}>· {eventCount} events</span>
       </div>
-      {!collapsed && sub.events.length > 0 && (
+      {!collapsed && (
         <div style={{ padding: "4px 10px" }}>
-          {sub.events.map((e, i) => (
-            <EventLogRow key={`${e.timestamp}-${i}`} entry={e} />
-          ))}
-        </div>
-      )}
-      {!collapsed && sub.events.length === 0 && (
-        <div style={{ padding: "8px 10px", color: "var(--text2)", fontSize: 12 }}>
-          No subagent activity in window.
+          {status === "failed" && sub.error && (
+            <div
+              style={{
+                padding: "6px 8px",
+                marginBottom: 6,
+                background: "var(--surface)",
+                border: "1px solid var(--red, #e85555)",
+                borderRadius: 4,
+                color: "var(--red, #e85555)",
+                fontSize: 12,
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              ⚠️ {sub.error}
+            </div>
+          )}
+          {sub.prompt && (
+            <div style={{ marginBottom: 6 }}>
+              <div
+                onClick={() => setShowPrompt((p) => !p)}
+                style={{
+                  cursor: "pointer",
+                  fontSize: 11,
+                  color: "var(--text2)",
+                  userSelect: "none",
+                }}
+              >
+                {showPrompt ? "▼" : "▶"} prompt ({sub.prompt.length} chars)
+              </div>
+              {showPrompt && (
+                <pre
+                  style={{
+                    marginTop: 4,
+                    padding: "8px 10px",
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    fontSize: 12,
+                    fontFamily: "'Cascadia Code','Fira Code',monospace",
+                    color: "var(--text1)",
+                    whiteSpace: "pre-wrap",
+                    overflowX: "auto",
+                    maxHeight: 240,
+                    overflowY: "auto",
+                  }}
+                >
+                  {sub.prompt}
+                </pre>
+              )}
+            </div>
+          )}
+          {sub.events.length > 0 ? (
+            sub.events.map((e, i) => (
+              <EventLogRow key={`${e.timestamp}-${i}`} entry={e} />
+            ))
+          ) : (
+            <div style={{ color: "var(--text2)", fontSize: 12 }}>
+              No subagent activity in window.
+            </div>
+          )}
         </div>
       )}
     </div>

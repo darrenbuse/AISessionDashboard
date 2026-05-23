@@ -91,6 +91,9 @@ def _summarize(evt: dict) -> str:
         return f"dispatched {name}: {desc}" if desc else f"dispatched {name}"
     if t == "subagent.completed":
         return "subagent completed"
+    if t == "subagent.failed":
+        err = _truncate(data.get("error", "subagent failed"), 100)
+        return f"subagent failed — {err}" if err else "subagent failed"
     if t == "session.compaction_start":
         return "compacting context…"
     if t == "session.compaction_complete":
@@ -154,6 +157,10 @@ def get_session_event_log(
     streams: dict[str, list[EventLogEntry]] = defaultdict(list)
     subagents: dict[str, SubagentLog] = {}
     pending_tools: dict[str, EventLogEntry] = {}
+    # toolCallId → prompt, captured when the parent emits a `task` tool call.
+    # The same toolCallId is later the subagent's id, so we can attach the
+    # prompt to the SubagentLog when subagent.started arrives.
+    task_prompts: dict[str, str] = {}
 
     for line in raw_lines:
         try:
@@ -176,6 +183,16 @@ def get_session_event_log(
                 start.success = data.get("success", True)
             continue
 
+        # Capture the prompt from `task` tool calls so we can attach it to
+        # the corresponding subagent when its subagent.started fires.
+        if t == "tool.execution_start" and data.get("toolName") == "task":
+            tcid = data.get("toolCallId", "")
+            args = data.get("arguments") or {}
+            if isinstance(args, dict):
+                prompt = args.get("prompt") or ""
+                if tcid and prompt:
+                    task_prompts[tcid] = prompt
+
         # subagent.started: open a new subagent stream.
         if t == "subagent.started":
             sub_id = data.get("toolCallId", "")
@@ -185,13 +202,24 @@ def get_session_event_log(
                     agent_name=data.get("agentDisplayName") or data.get("agentName", ""),
                     agent_description=data.get("agentDescription", ""),
                     started_at=ts,
+                    prompt=task_prompts.get(sub_id, ""),
                 )
 
-        # subagent.completed: close out its window.
+        # subagent.completed: close out its window with a clean status.
         if t == "subagent.completed":
             sub_id = data.get("toolCallId", "")
             if sub_id in subagents:
                 subagents[sub_id].completed_at = ts
+                subagents[sub_id].status = "completed"
+
+        # subagent.failed: same lifecycle close-out, but flag the failure
+        # and keep the error message so the user can see why.
+        if t == "subagent.failed":
+            sub_id = data.get("toolCallId", "")
+            if sub_id in subagents:
+                subagents[sub_id].completed_at = ts
+                subagents[sub_id].status = "failed"
+                subagents[sub_id].error = data.get("error", "") or ""
 
         entry = EventLogEntry(
             timestamp=ts,
@@ -221,20 +249,21 @@ def get_session_event_log(
         if sl is None:
             sl = SubagentLog(agent_id=agent_id, agent_name="(unknown agent)")
             subagents[agent_id] = sl
+        sl.total_events = len(entries)
         sl.events = entries[-limit_subagent:]
 
-    # Running subagents first (no completed_at), then finished ones.
+    # Running subagents first, then finished ones (completed or failed).
     # Within each group, most-recently dispatched wins.
     running = sorted(
-        [s for s in subagents.values() if not s.completed_at],
+        [s for s in subagents.values() if s.status == "running"],
         key=lambda s: s.started_at or "",
         reverse=True,
     )
-    completed = sorted(
-        [s for s in subagents.values() if s.completed_at],
+    finished = sorted(
+        [s for s in subagents.values() if s.status != "running"],
         key=lambda s: s.started_at or "",
         reverse=True,
     )
-    subagent_list = running + completed
+    subagent_list = running + finished
 
     return SessionEventLog(main=main, subagents=subagent_list)
