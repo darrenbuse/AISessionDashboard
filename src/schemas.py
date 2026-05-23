@@ -107,6 +107,11 @@ class EventLogEntryResponse(BaseModel):
     agent_id: str = ""
 
 
+class SubagentMessageResponse(BaseModel):
+    timestamp: str = ""
+    content: str = ""
+
+
 class SubagentLogResponse(BaseModel):
     agent_id: str = ""
     agent_name: str = ""
@@ -117,6 +122,7 @@ class SubagentLogResponse(BaseModel):
     error: str = ""
     prompt: str = ""
     total_events: int = 0
+    messages: list[SubagentMessageResponse] = Field(default_factory=list)
     events: list[EventLogEntryResponse] = Field(default_factory=list)
 
 

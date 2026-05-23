@@ -7,7 +7,6 @@
 import type { Session, ProcessMap } from "../types";
 import { STATE_LABELS, STATE_BADGE_CLASS } from "../utils";
 import SessionDetail from "./SessionDetail";
-import BgTaskPopover from "./BgTaskPopover";
 
 interface DetailModalProps {
   sessionId: string;
@@ -70,19 +69,9 @@ export default function DetailModal({
           </div>
         )}
 
-        {/* Background tasks info */}
-        {isRunning && pinfo!.bg_tasks > 0 && (
-          <div className="detail-section">
-            <h3>⚙️ Background Tasks</h3>
-            <BgTaskPopover
-              count={pinfo!.bg_tasks}
-              tasks={pinfo!.bg_task_list || []}
-              label={`${pinfo!.bg_tasks} background task${pinfo!.bg_tasks > 1 ? "s" : ""} currently running — hover for details`}
-            />
-          </div>
-        )}
-
-        {/* Full detail (checkpoints, turns, refs, etc.) */}
+        {/* Full detail (checkpoints, turns, refs, etc.) — the per-subagent
+            blocks inside the Activity log subsume the old top-of-modal
+            BgTaskPopover, so we no longer render that summary here. */}
         <SessionDetail sessionId={sessionId} />
       </div>
     </div>

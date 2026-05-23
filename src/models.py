@@ -91,6 +91,19 @@ class EventLogEntry:
 
 
 @dataclass
+class SubagentMessage:
+    """A single substantive assistant message produced by a subagent.
+
+    These are the LLM's textual output (reasoning, conclusions) — distinct
+    from the tool calls it issues. Stored full-length so the UI can show
+    'what the agent actually said' without truncation.
+    """
+
+    timestamp: str = ""
+    content: str = ""
+
+
+@dataclass
 class SubagentLog:
     """The event stream for a single dispatched subagent."""
 
@@ -108,6 +121,9 @@ class SubagentLog:
     prompt: str = ""
     # Real total event count for this subagent (events may be capped on the wire).
     total_events: int = 0
+    # Substantive assistant.message text from this agent, full content
+    # preserved. UI renders these as the agent's "Output".
+    messages: list[SubagentMessage] = field(default_factory=list)
     events: list[EventLogEntry] = field(default_factory=list)
 
 

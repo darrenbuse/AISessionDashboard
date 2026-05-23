@@ -94,6 +94,12 @@ export interface EventLogEntry {
   agent_id: string;
 }
 
+/** Substantive assistant message text produced by a subagent. */
+export interface SubagentMessage {
+  timestamp: string;
+  content: string;
+}
+
 /** Event stream for a single dispatched subagent. */
 export interface SubagentLog {
   agent_id: string;
@@ -105,6 +111,7 @@ export interface SubagentLog {
   error: string;
   prompt: string;
   total_events: number;
+  messages: SubagentMessage[];
   events: EventLogEntry[];
 }
 

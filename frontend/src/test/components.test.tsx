@@ -1231,11 +1231,14 @@ describe("SessionDetail", () => {
       expect(screen.getByText(/Background tasks/)).toBeInTheDocument();
       expect(screen.getByText(/Code Review/)).toBeInTheDocument();
     });
-    // Subagent block is collapsed by default — its events are NOT in the DOM
+    // Subagent block is collapsed by default — its activity events are NOT in the DOM
     expect(screen.queryByText(/bash command=git diff/)).toBeNull();
 
-    // Clicking the subagent header expands it and reveals its events
+    // Clicking the subagent header expands it. The Activity sub-section
+    // inside is also collapsed by default, so we need a second click on it.
     fireEvent.click(screen.getByText(/Code Review/));
+    expect(screen.queryByText(/bash command=git diff/)).toBeNull();
+    fireEvent.click(screen.getByText(/⚙️ Activity/));
     expect(screen.getByText(/bash command=git diff/)).toBeInTheDocument();
   });
 
@@ -1292,11 +1295,59 @@ describe("SessionDetail", () => {
     expect(screen.queryByText(/Please review the diff/)).toBeNull();
     fireEvent.click(screen.getByText(/General Purpose Agent/));
     expect(screen.getByText(/CAPIError: 429 rate limited/)).toBeInTheDocument();
-    // Prompt itself is in a nested collapsed section — header visible, body hidden
-    expect(screen.getByText(/prompt \(\d+ chars\)/)).toBeInTheDocument();
+    // Input — prompt section header is visible, body is collapsed by default
+    expect(screen.getByText(/📥 Input — prompt/)).toBeInTheDocument();
     expect(screen.queryByText(/Please review the diff/)).toBeNull();
-    fireEvent.click(screen.getByText(/prompt \(\d+ chars\)/));
+    fireEvent.click(screen.getByText(/📥 Input — prompt/));
     expect(screen.getByText(/Please review the diff and report any issues/)).toBeInTheDocument();
+  });
+
+  it("shows the Output section open by default with full LLM messages", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        checkpoints: [],
+        refs: [],
+        turns: [],
+        recent_output: [],
+        tool_counts: [],
+        files: [],
+        events: {
+          main: [],
+          subagents: [
+            {
+              agent_id: "a-out",
+              agent_name: "Code Review",
+              agent_description: "Reviews",
+              started_at: "2026-05-23T10:00:00.000Z",
+              completed_at: "2026-05-23T10:01:00.000Z",
+              status: "completed",
+              error: "",
+              prompt: "",
+              total_events: 3,
+              messages: [
+                {
+                  timestamp: "2026-05-23T10:00:30.000Z",
+                  content: "Found a real edge case in the parser that would silently drop entries when targtype was malformed.",
+                },
+              ],
+              events: [],
+            },
+          ],
+        },
+      }),
+    });
+    renderWithProvider(<SessionDetail sessionId="out-test" />);
+    await waitFor(() => {
+      expect(screen.getByText(/Code Review/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Code Review/));
+    // Output section is open by default — message text visible without extra click
+    expect(screen.getByText(/💬 Output \(1 message\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Found a real edge case in the parser/),
+    ).toBeInTheDocument();
   });
 
   it("does not render Activity log section when events is empty", async () => {

@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from .constants import SESSION_STATE_DIR
-from .models import EventLogEntry, SessionEventLog, SubagentLog
+from .models import EventLogEntry, SessionEventLog, SubagentLog, SubagentMessage
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +230,19 @@ def get_session_event_log(
         )
         if t == "tool.execution_start" and entry.tool_call_id:
             pending_tools[entry.tool_call_id] = entry
+
+        # Capture substantive subagent assistant messages full-length so the
+        # UI can render the LLM output cleanly. Messages with only tool
+        # requests (no text) are skipped — they're already represented by
+        # the corresponding tool.execution_start entries.
+        if t == "assistant.message" and agent_id:
+            content = (data.get("content") or "").strip()
+            if content:
+                sl = subagents.setdefault(
+                    agent_id,
+                    SubagentLog(agent_id=agent_id, agent_name="(unknown agent)"),
+                )
+                sl.messages.append(SubagentMessage(timestamp=ts, content=content))
 
         # Route to the right stream — agentId means it's a subagent event.
         if agent_id:

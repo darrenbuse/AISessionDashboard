@@ -297,6 +297,80 @@ def test_subagent_completed_has_status_completed(tmp_path, monkeypatch):
     assert log.subagents[0].error == ""
 
 
+def test_subagent_messages_capture_full_assistant_content(tmp_path, monkeypatch):
+    """Substantive assistant messages from a subagent are kept full-length
+    in SubagentLog.messages so the UI can render the LLM's output without
+    truncation (separate from the 130-char activity-log summary)."""
+    from src import event_log
+
+    long_text = "Findings: " + ("- bullet point in the conclusion " * 20)
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "a1", "agentName": "x"},
+        },
+        # First assistant message — short intent-style text
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:01.000Z",
+            "agentId": "a1",
+            "data": {"content": "Looking at the diff."},
+        },
+        # Substantive final answer — must be preserved verbatim
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:05.000Z",
+            "agentId": "a1",
+            "data": {"content": long_text},
+        },
+        # Tool-only message (no content, just tool requests) — skipped
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:02.000Z",
+            "agentId": "a1",
+            "data": {"content": "", "toolRequests": [{"name": "view"}]},
+        },
+    ]
+    _write_events(tmp_path, "sess-msgs", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-msgs")
+    sub = log.subagents[0]
+    # Only the 2 messages with real text content are captured; the empty/
+    # tool-only one is skipped.
+    assert len(sub.messages) == 2
+    assert sub.messages[0].content == "Looking at the diff."
+    # Full text preserved, not truncated to 130 chars (whitespace stripped)
+    assert sub.messages[1].content == long_text.strip()
+    assert len(sub.messages[1].content) > 200
+    # Timestamps preserved in chronological order
+    assert sub.messages[0].timestamp < sub.messages[1].timestamp
+
+
+def test_main_assistant_messages_not_added_to_any_subagent(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        # Parent assistant message — no agentId
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"content": "Parent talking"},
+        },
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:01.000Z",
+            "data": {"toolCallId": "a1", "agentName": "x"},
+        },
+    ]
+    _write_events(tmp_path, "sess-parent", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-parent")
+    assert log.subagents[0].messages == []
+
+
 def test_subagent_total_events_counts_all_not_just_capped(tmp_path, monkeypatch):
     """When a subagent has more events than the per-subagent cap, the
     SubagentLog.total_events reflects the real total — not the capped
