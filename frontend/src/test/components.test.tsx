@@ -1349,6 +1349,59 @@ describe("SessionDetail", () => {
     ).toBeInTheDocument();
   });
 
+  it("polls detail endpoint and preserves expanded subagent state across refreshes", async () => {
+    vi.useFakeTimers();
+    const makeData = (extraMessage?: string) => ({
+      checkpoints: [],
+      refs: [],
+      turns: [],
+      recent_output: [],
+      tool_counts: [],
+      files: [],
+      events: {
+        main: [],
+        subagents: [
+          {
+            agent_id: "poll-agent",
+            agent_name: "Pollable Agent",
+            agent_description: "",
+            started_at: "2026-05-23T10:00:00.000Z",
+            completed_at: "",
+            status: "running",
+            error: "",
+            prompt: "Initial prompt",
+            total_events: 0,
+            messages: extraMessage
+              ? [{ timestamp: "2026-05-23T10:01:00.000Z", content: extraMessage }]
+              : [],
+            events: [],
+          },
+        ],
+      },
+    });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve(makeData()) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve(makeData("fresh output from poll")) });
+
+    renderWithProvider(<SessionDetail sessionId="poll-test" />);
+    // Initial fetch resolves
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText(/Pollable Agent/)).toBeInTheDocument();
+
+    // Expand the subagent block
+    fireEvent.click(screen.getByText(/Pollable Agent/));
+    expect(screen.getByText(/Initial prompt/)).toBeInTheDocument();
+
+    // Advance past the 3s poll interval — second fetch fires
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+
+    // Subagent block is still expanded (state survived the data swap)
+    // and the new message is visible alongside the old prompt.
+    expect(screen.getByText(/Initial prompt/)).toBeInTheDocument();
+    expect(screen.getByText(/fresh output from poll/)).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   it("does not render Activity log section when events is empty", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

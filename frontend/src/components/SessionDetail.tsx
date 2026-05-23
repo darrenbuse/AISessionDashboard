@@ -6,7 +6,7 @@
  * conversation turns, and tool usage bars.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchSessionDetail } from "../api";
 import type {
   SessionDetail as SessionDetailType,
@@ -15,6 +15,39 @@ import type {
   SubagentLog,
 } from "../types";
 import { formatRelativeTime } from "../utils/helpers";
+import { useStickyScroll } from "../utils/useStickyScroll";
+
+// Poll the detail endpoint every 3s while the modal is open so the user sees
+// live activity arrive without re-opening. Paused when the tab is hidden.
+const POLL_MS = 3000;
+
+/**
+ * Lifted disclosure state — survives data refreshes (which would otherwise
+ * reset useState inside each Disclosure). Keys are stable strings like
+ * `<agent_id>::activity`; values are booleans (true = expanded).
+ *
+ * The map only contains entries the user has explicitly toggled. Untouched
+ * disclosures fall back to their per-component `defaultOpen`.
+ */
+type OpenMap = Record<string, boolean>;
+
+interface DisclosureCtx {
+  isOpen: (id: string, defaultOpen: boolean) => boolean;
+  setOpen: (id: string, value: boolean) => void;
+}
+
+function useOpenMap(): DisclosureCtx {
+  const [openMap, setOpenMap] = useState<OpenMap>({});
+  const isOpen = useCallback(
+    (id: string, defaultOpen: boolean) =>
+      id in openMap ? openMap[id] : defaultOpen,
+    [openMap],
+  );
+  const setOpen = useCallback((id: string, value: boolean) => {
+    setOpenMap((m) => ({ ...m, [id]: value }));
+  }, []);
+  return { isOpen, setOpen };
+}
 
 interface SessionDetailProps {
   sessionId: string;
@@ -23,20 +56,45 @@ interface SessionDetailProps {
 export default function SessionDetail({ sessionId }: SessionDetailProps) {
   const [data, setData] = useState<SessionDetailType | null>(null);
   const [error, setError] = useState(false);
+  // Tracks whether we've ever loaded data — distinguishes a fatal initial
+  // failure from a transient polling failure (where we keep showing stale).
+  const hasLoadedRef = useRef(false);
+  const disclosure = useOpenMap();
 
   useEffect(() => {
     let cancelled = false;
 
-    fetchSessionDetail(sessionId)
-      .then((d) => {
-        if (!cancelled) setData(d);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
+    const fetchOnce = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchSessionDetail(sessionId)
+        .then((d) => {
+          if (cancelled) return;
+          hasLoadedRef.current = true;
+          setData(d);
+          setError(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          // Only surface an error if we've never successfully loaded.
+          // Polling hiccups should not blow away the user's view.
+          if (!hasLoadedRef.current) setError(true);
+        });
+    };
+
+    fetchOnce();
+    const intervalId = window.setInterval(fetchOnce, POLL_MS);
+
+    // Re-poll immediately when the tab becomes visible again so the user
+    // sees fresh data without waiting for the next interval tick.
+    const onVisibility = () => {
+      if (!document.hidden) fetchOnce();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [sessionId]);
 
@@ -60,7 +118,7 @@ export default function SessionDetail({ sessionId }: SessionDetailProps) {
   return (
     <>
       <RefsSection refs={data.refs} />
-      <EventLogSection events={events} />
+      <EventLogSection events={events} disclosure={disclosure} />
       <RecentOutputSection lines={data.recent_output} lastAt={data.recent_output_at} />
       <TurnsSection turns={data.turns} />
       <ToolCountsSection toolCounts={data.tool_counts} />
@@ -356,21 +414,26 @@ function EventLogRow({ entry }: { entry: EventLogEntry }) {
   );
 }
 
-// Reusable collapsible sub-section inside a SubagentBlock.
+// Reusable collapsible sub-section inside a SubagentBlock. Controlled —
+// open state lives in the parent's OpenMap so it survives data refreshes.
 function Disclosure({
+  id,
   label,
   defaultOpen = false,
+  disclosure,
   children,
 }: {
+  id: string;
   label: string;
   defaultOpen?: boolean;
+  disclosure: DisclosureCtx;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const open = disclosure.isOpen(id, defaultOpen);
   return (
     <div style={{ marginBottom: 6 }}>
       <div
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => disclosure.setOpen(id, !open)}
         style={{
           cursor: "pointer",
           fontSize: 11,
@@ -407,19 +470,22 @@ function ConversationEntry({
   );
 }
 
-function SubagentBlock({ sub }: { sub: SubagentLog }) {
-  // Subagent block collapsed by default — main log is usually enough;
-  // users open a specific one when they want detail.
-  const [collapsed, setCollapsed] = useState(true);
+function SubagentBlock({
+  sub,
+  disclosure,
+}: {
+  sub: SubagentLog;
+  disclosure: DisclosureCtx;
+}) {
+  // Subagent block collapsed by default. State lifted into `disclosure` so
+  // it survives data refreshes; key is unique per subagent.
+  const blockId = `${sub.agent_id}::block`;
+  const expanded = disclosure.isOpen(blockId, false);
   const convRef = useRef<HTMLDivElement>(null);
-  // When the block expands (or new messages arrive while it's open), park
-  // the conversation timeline at its tail so the latest output is in view.
   const messageCount = sub.messages?.length ?? 0;
-  useEffect(() => {
-    if (collapsed) return;
-    const el = convRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [collapsed, messageCount, sub.prompt]);
+  // Sticky-tail scroll: park at the latest message on expand and on new
+  // messages arriving, but only if the user was already at the bottom.
+  useStickyScroll(convRef, [expanded, messageCount, sub.prompt]);
   const startedClock = formatClock(sub.started_at);
   const totalMs = sub.completed_at && sub.started_at
     ? Date.parse(sub.completed_at) - Date.parse(sub.started_at)
@@ -438,7 +504,7 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
   return (
     <div style={{ marginTop: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
       <div
-        onClick={() => setCollapsed((c) => !c)}
+        onClick={() => disclosure.setOpen(blockId, !expanded)}
         style={{
           cursor: "pointer",
           padding: "6px 10px",
@@ -451,7 +517,7 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
         }}
         title={sub.agent_description}
       >
-        <span aria-hidden="true">{collapsed ? "▶" : "▼"}</span>
+        <span aria-hidden="true">{expanded ? "▼" : "▶"}</span>
         <span style={{ color: "var(--text2)" }}>{startedClock}</span>
         <span aria-hidden="true">🚀</span>
         <strong style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -464,7 +530,7 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
         )}
         <span style={{ color: "var(--text2)" }}>· {eventCount} events</span>
       </div>
-      {!collapsed && (
+      {expanded && (
         <div style={{ padding: "8px 10px" }}>
           {/* Error first — most important when present */}
           {status === "failed" && sub.error && (
@@ -521,7 +587,11 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
               Collapsed by default; expand to see what the agent did along
               the way. */}
           {sub.events.length > 0 && (
-            <Disclosure label={`⚙️ Activity (${eventCount} event${eventCount === 1 ? "" : "s"})`}>
+            <Disclosure
+              id={`${sub.agent_id}::activity`}
+              label={`⚙️ Activity (${eventCount} event${eventCount === 1 ? "" : "s"})`}
+              disclosure={disclosure}
+            >
               <div
                 style={{
                   background: "var(--surface)",
@@ -544,14 +614,18 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
   );
 }
 
-function EventLogSection({ events }: { events: SessionEventLog }) {
+function EventLogSection({
+  events,
+  disclosure,
+}: {
+  events: SessionEventLog;
+  disclosure: DisclosureCtx;
+}) {
   const mainLogRef = useRef<HTMLDivElement>(null);
-  // Park the activity log at its tail on open so the most recent events
-  // are visible without manual scrolling.
-  useEffect(() => {
-    const el = mainLogRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [events.main.length]);
+  // Sticky-tail: park at the latest event on open and on poll updates,
+  // but only if the user was already at the bottom (so reading history
+  // upstream isn't yanked).
+  useStickyScroll(mainLogRef, [events.main.length]);
 
   if (events.main.length === 0 && events.subagents.length === 0) return null;
   const lastMain = events.main[events.main.length - 1];
@@ -588,7 +662,7 @@ function EventLogSection({ events }: { events: SessionEventLog }) {
             Background tasks ({events.subagents.length})
           </div>
           {events.subagents.map((sub) => (
-            <SubagentBlock key={sub.agent_id} sub={sub} />
+            <SubagentBlock key={sub.agent_id} sub={sub} disclosure={disclosure} />
           ))}
         </div>
       )}
