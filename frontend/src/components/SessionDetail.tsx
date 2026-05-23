@@ -6,7 +6,7 @@
  * conversation turns, and tool usage bars.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSessionDetail } from "../api";
 import type {
   SessionDetail as SessionDetailType,
@@ -411,6 +411,15 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
   // Subagent block collapsed by default — main log is usually enough;
   // users open a specific one when they want detail.
   const [collapsed, setCollapsed] = useState(true);
+  const convRef = useRef<HTMLDivElement>(null);
+  // When the block expands (or new messages arrive while it's open), park
+  // the conversation timeline at its tail so the latest output is in view.
+  const messageCount = sub.messages?.length ?? 0;
+  useEffect(() => {
+    if (collapsed) return;
+    const el = convRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [collapsed, messageCount, sub.prompt]);
   const startedClock = formatClock(sub.started_at);
   const totalMs = sub.completed_at && sub.started_at
     ? Date.parse(sub.completed_at) - Date.parse(sub.started_at)
@@ -495,7 +504,7 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
               );
             }
             return (
-              <div style={{ marginBottom: 6 }}>
+              <div ref={convRef} className="conv-timeline">
                 {conv.map((c, i) => (
                   <ConversationEntry
                     key={`${c.timestamp}-${i}`}
@@ -536,6 +545,14 @@ function SubagentBlock({ sub }: { sub: SubagentLog }) {
 }
 
 function EventLogSection({ events }: { events: SessionEventLog }) {
+  const mainLogRef = useRef<HTMLDivElement>(null);
+  // Park the activity log at its tail on open so the most recent events
+  // are visible without manual scrolling.
+  useEffect(() => {
+    const el = mainLogRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [events.main.length]);
+
   if (events.main.length === 0 && events.subagents.length === 0) return null;
   const lastMain = events.main[events.main.length - 1];
   const ago = lastMain ? formatRelativeTime(lastMain.timestamp) : "";
@@ -551,6 +568,7 @@ function EventLogSection({ events }: { events: SessionEventLog }) {
       </h3>
       {events.main.length > 0 && (
         <div
+          ref={mainLogRef}
           style={{
             background: "var(--surface2)",
             borderRadius: 6,

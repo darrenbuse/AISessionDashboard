@@ -532,9 +532,14 @@ button.hamburger-item {
   color: var(--text);
   white-space: pre-wrap;
   overflow-x: auto;
-  max-height: 320px;
-  overflow-y: auto;
   line-height: 1.4;
+}
+/* Outer timeline container scrolls so we can auto-scroll-to-end on open.
+   Individual entries grow naturally inside it. */
+.conv-timeline {
+  max-height: 480px;
+  overflow-y: auto;
+  margin-bottom: 6px;
 }
 .conv-entry-input  { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .conv-entry-output { border-left-color: var(--green);  background: color-mix(in srgb, var(--green)  7%, var(--surface)); }
