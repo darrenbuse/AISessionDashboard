@@ -238,6 +238,56 @@ def test_subagent_events_grouped_under_their_agent(tmp_path, monkeypatch):
     assert sub.events[0].duration_ms == 1000
 
 
+def test_running_subagents_come_before_completed(tmp_path, monkeypatch):
+    """Running subagents (no completed_at) appear first regardless of start
+    time. Within each group, most-recent started_at wins."""
+    from src import event_log
+
+    events = [
+        # Old completed
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T08:00:00.000Z",
+            "data": {"toolCallId": "done-old", "agentName": "x"},
+        },
+        {
+            "type": "subagent.completed",
+            "timestamp": "2026-05-23T08:01:00.000Z",
+            "data": {"toolCallId": "done-old"},
+        },
+        # Newer completed
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T09:00:00.000Z",
+            "data": {"toolCallId": "done-new", "agentName": "y"},
+        },
+        {
+            "type": "subagent.completed",
+            "timestamp": "2026-05-23T09:01:00.000Z",
+            "data": {"toolCallId": "done-new"},
+        },
+        # Oldest still-running
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T07:00:00.000Z",
+            "data": {"toolCallId": "live-old", "agentName": "a"},
+        },
+        # Newest still-running
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "live-new", "agentName": "b"},
+        },
+    ]
+    _write_events(tmp_path, "sess-order", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-order")
+    ids = [s.agent_id for s in log.subagents]
+    # Running first (newest → oldest), then completed (newest → oldest)
+    assert ids == ["live-new", "live-old", "done-new", "done-old"]
+
+
 def test_subagents_sorted_most_recent_first(tmp_path, monkeypatch):
     from src import event_log
 

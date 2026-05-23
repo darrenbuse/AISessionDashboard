@@ -223,12 +223,18 @@ def get_session_event_log(
             subagents[agent_id] = sl
         sl.events = entries[-limit_subagent:]
 
-    # Most recently dispatched subagents first; if a SubagentLog has no
-    # started_at (placeholder), sort it to the back.
-    subagent_list = sorted(
-        subagents.values(),
+    # Running subagents first (no completed_at), then finished ones.
+    # Within each group, most-recently dispatched wins.
+    running = sorted(
+        [s for s in subagents.values() if not s.completed_at],
         key=lambda s: s.started_at or "",
         reverse=True,
     )
+    completed = sorted(
+        [s for s in subagents.values() if s.completed_at],
+        key=lambda s: s.started_at or "",
+        reverse=True,
+    )
+    subagent_list = running + completed
 
     return SessionEventLog(main=main, subagents=subagent_list)
