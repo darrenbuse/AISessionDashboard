@@ -26,6 +26,7 @@ from .constants import (
     UNIX_TERMINAL_SUBSTRINGS,
 )
 from .grouping import get_group_name
+from .instance_label import apply_instance_fields
 from .models import ProcessInfo
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,7 @@ def _session_from_transcript(
         "source": "claude",
     }
     s["group"] = get_group_name(s)
+    apply_instance_fields(s, proc)
     return s
 
 
@@ -254,6 +256,7 @@ def get_claude_sessions(
                     "source": "claude",
                 }
                 s["group"] = get_group_name(s)
+                apply_instance_fields(s, proc)
                 sessions.append(s)
 
         # ── Discover unindexed JSONL transcripts ────────────────────────

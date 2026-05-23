@@ -43,3 +43,48 @@ def test_apply_instance_fields_zeros_when_proc_is_none():
     assert s["terminal_pid"] == 0
     assert s["terminal_name"] == ""
     assert s["instance_label"] == ""
+
+
+def test_claude_unindexed_transcript_carries_instance_fields(tmp_path, monkeypatch):
+    """A Claude session discovered via raw JSONL (unindexed) exposes the new fields."""
+    from src import claude_code
+
+    proj_dir = tmp_path / "-Users-x-proj"
+    proj_dir.mkdir()
+    sid = "11111111-2222-3333-4444-555555555555"
+    jsonl = proj_dir / f"{sid}.jsonl"
+    jsonl.write_text(
+        '{"type":"user","message":{"content":"Investigate I2629"},'
+        '"timestamp":"2026-05-23T10:00:00Z"}\n'
+    )
+    monkeypatch.setattr(claude_code, "CLAUDE_PROJECTS_DIR", str(tmp_path))
+
+    proc = ProcessInfo(pid=49378, terminal_pid=42, terminal_name="iTerm")
+    running = {f"cc:{sid}": proc}
+    sessions = claude_code.get_claude_sessions(running)
+    match = next(s for s in sessions if s["id"] == f"cc:{sid}")
+    assert match["pid"] == 49378
+    assert match["terminal_pid"] == 42
+    assert match["terminal_name"] == "iTerm"
+    assert match["instance_label"] == "Investigate I2629"
+
+
+def test_claude_unindexed_transcript_zeros_when_not_running(tmp_path, monkeypatch):
+    from src import claude_code
+
+    proj_dir = tmp_path / "-Users-x-proj"
+    proj_dir.mkdir()
+    sid = "22222222-3333-4444-5555-666666666666"
+    jsonl = proj_dir / f"{sid}.jsonl"
+    jsonl.write_text(
+        '{"type":"user","message":{"content":"Past work"},'
+        '"timestamp":"2026-05-22T10:00:00Z"}\n'
+    )
+    monkeypatch.setattr(claude_code, "CLAUDE_PROJECTS_DIR", str(tmp_path))
+
+    sessions = claude_code.get_claude_sessions({})
+    match = next(s for s in sessions if s["id"] == f"cc:{sid}")
+    assert match["pid"] == 0
+    assert match["terminal_pid"] == 0
+    assert match["terminal_name"] == ""
+    assert match["instance_label"] == ""
