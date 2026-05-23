@@ -481,9 +481,20 @@ def _get_running_sessions_unix() -> dict[str, ProcessInfo]:
                 if sid:
                     sessions[sid] = proc_info
                     continue
-        # No --resume or couldn't extract session ID — try timestamp matching
+        # No --resume or couldn't extract session ID — try timestamp matching.
+        # macOS `ps lstart` honours LC_TIME, so day-of-month and month-name
+        # order varies by locale (en_US: "Sat May 23", en_GB: "Sat 23 May").
+        proc_time = None
+        for fmt in ("%a %b %d %H:%M:%S %Y", "%a %d %b %H:%M:%S %Y"):
+            try:
+                proc_time = datetime.strptime(lstart_str, fmt)
+                break
+            except ValueError:
+                continue
+        if proc_time is None:
+            logger.debug("Could not parse ps lstart: %r", lstart_str)
+            continue
         try:
-            proc_time = datetime.strptime(lstart_str, "%a %b %d %H:%M:%S %Y")
             proc_time = proc_time.astimezone(UTC)
             sid = _match_process_to_session(proc_time.isoformat())
             if sid and sid not in sessions:
@@ -759,16 +770,18 @@ def get_session_mcp_servers(session_id):
     return get_session_event_data(session_id).mcp_servers
 
 
-def get_recent_output(session_id, max_lines=10):
+def get_recent_output(session_id, max_lines=10) -> tuple[list[str], str]:
     """
     Extract the last N lines of meaningful tool output from events.jsonl.
     Keeps only the output from the *last* tool completion event (intentional).
+    Returns (lines, last_event_timestamp); timestamp is "" when no output found.
     """
     events_file = os.path.join(EVENTS_DIR, session_id, "events.jsonl")
     if not os.path.exists(events_file):
-        return []
+        return [], ""
     try:
         output_lines: list[str] = []
+        last_at = ""
         with open(events_file, "rb") as f:
             f.seek(0, 2)
             size = f.tell()
@@ -789,13 +802,16 @@ def get_recent_output(session_id, max_lines=10):
                     continue
                 # Intentionally replace: we want the last tool's output only
                 output_lines = content.strip().split("\n")
+                last_at = event.get("timestamp", "") or last_at
             except json.JSONDecodeError:
                 continue
 
-        return output_lines[-max_lines:] if output_lines else []
+        if not output_lines:
+            return [], ""
+        return output_lines[-max_lines:], last_at
     except Exception as e:
         logger.debug("Error reading recent output for %s: %s", session_id, e)
-        return []
+        return [], ""
 
 
 def get_session_tool_counts(session_id):

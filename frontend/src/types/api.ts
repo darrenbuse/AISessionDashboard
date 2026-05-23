@@ -79,6 +79,7 @@ export interface Turn {
   turn_index: number;
   user_message: string | null;
   assistant_response: string | null;
+  timestamp: string | null;
 }
 
 /** Tool usage count returned within GET /api/session/:id. */
@@ -93,6 +94,7 @@ export interface SessionDetail {
   refs: Ref[];
   turns: Turn[];
   recent_output: string[];
+  recent_output_at: string;
   tool_counts: ToolCount[];
   files: string[];
 }

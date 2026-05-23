@@ -403,8 +403,9 @@ class TestGetSessionEventData:
 class TestGetRecentOutput:
     def test_missing_file_returns_empty(self, tmp_path):
         with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
-            result = get_recent_output("nonexistent")
-        assert result == []
+            lines, last_at = get_recent_output("nonexistent")
+        assert lines == []
+        assert last_at == ""
 
     def test_returns_last_tool_output(self, tmp_path):
         session_dir = tmp_path / "sess-1"
@@ -412,6 +413,7 @@ class TestGetRecentOutput:
         events = [
             {
                 "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T11:30:00Z",
                 "data": {"result": {"content": "line1\nline2\nline3"}},
             }
         ]
@@ -419,8 +421,9 @@ class TestGetRecentOutput:
             for e in events:
                 f.write(json.dumps(e) + "\n")
         with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
-            result = get_recent_output("sess-1", max_lines=10)
-        assert "line1" in result
+            lines, last_at = get_recent_output("sess-1", max_lines=10)
+        assert "line1" in lines
+        assert last_at == "2026-05-23T11:30:00Z"
 
     def test_skips_intent_logged_content(self, tmp_path):
         session_dir = tmp_path / "sess-1"
@@ -428,6 +431,7 @@ class TestGetRecentOutput:
         events = [
             {
                 "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T11:30:00Z",
                 "data": {"result": {"content": "Intent logged"}},
             }
         ]
@@ -435,8 +439,34 @@ class TestGetRecentOutput:
             for e in events:
                 f.write(json.dumps(e) + "\n")
         with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
-            result = get_recent_output("sess-1")
-        assert result == []
+            lines, last_at = get_recent_output("sess-1")
+        assert lines == []
+        assert last_at == ""
+
+    def test_returns_timestamp_of_last_real_output(self, tmp_path):
+        """When there are multiple tool completions, last_at is the most recent one
+        that actually contributed displayed output (not intent-logged etc.)."""
+        session_dir = tmp_path / "sess-1"
+        session_dir.mkdir()
+        events = [
+            {
+                "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T10:00:00Z",
+                "data": {"result": {"content": "older output"}},
+            },
+            {
+                "type": "tool.execution_complete",
+                "timestamp": "2026-05-23T11:30:00Z",
+                "data": {"result": {"content": "newer output line"}},
+            },
+        ]
+        with open(session_dir / "events.jsonl", "w") as f:
+            for e in events:
+                f.write(json.dumps(e) + "\n")
+        with patch("src.process_tracker.EVENTS_DIR", str(tmp_path)):
+            lines, last_at = get_recent_output("sess-1")
+        assert "newer output line" in lines
+        assert last_at == "2026-05-23T11:30:00Z"
 
 
 # ---------------------------------------------------------------------------

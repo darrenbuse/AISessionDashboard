@@ -125,7 +125,7 @@ class TestToolCounter:
         with (
             patch("src.dashboard_api.DB_PATH", db_path),
             patch("src.dashboard_api.SESSION_STATE_DIR", str(tmp_path)),
-            patch("src.dashboard_api.get_recent_output", return_value=[]),
+            patch("src.dashboard_api.get_recent_output", return_value=([], "")),
         ):
             resp = client.get(f"/api/session/sess-tc")
         data = resp.json()
@@ -144,7 +144,7 @@ class TestToolCounter:
         with (
             patch("src.dashboard_api.DB_PATH", db_path),
             patch("src.dashboard_api.SESSION_STATE_DIR", str(tmp_path)),
-            patch("src.dashboard_api.get_recent_output", return_value=[]),
+            patch("src.dashboard_api.get_recent_output", return_value=([], "")),
         ):
             resp = client.get(f"/api/session/sess-noev")
         data = resp.json()

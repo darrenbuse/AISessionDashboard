@@ -85,7 +85,8 @@ def mock_db(tmp_path):
             session_id TEXT,
             turn_index INTEGER,
             user_message TEXT,
-            assistant_response TEXT
+            assistant_response TEXT,
+            timestamp TEXT
         );
         CREATE TABLE session_files (
             session_id TEXT,

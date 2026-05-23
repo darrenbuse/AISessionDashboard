@@ -497,11 +497,13 @@ def api_session_detail(session_id: str):
                                 pass
             except Exception:
                 pass
+        ro_lines, ro_at = get_recent_output(session_id)
         return {
             "checkpoints": [],
             "refs": [],
             "turns": [],
-            "recent_output": get_recent_output(session_id),
+            "recent_output": ro_lines,
+            "recent_output_at": ro_at,
             "tool_counts": [{"name": k, "count": v} for k, v in tool_counter.most_common(10)],
             "files": [],
         }
@@ -516,7 +518,7 @@ def api_session_detail(session_id: str):
             (session_id,),
         ).fetchall()
         turns = db.execute(
-            "SELECT turn_index, user_message, assistant_response "
+            "SELECT turn_index, user_message, assistant_response, timestamp "
             "FROM turns WHERE session_id = ? ORDER BY turn_index DESC LIMIT 10",
             (session_id,),
         ).fetchall()
@@ -547,11 +549,13 @@ def api_session_detail(session_id: str):
             pass
     tool_counts = [{"name": k, "count": v} for k, v in tool_counter.most_common(10)]
 
+    ro_lines, ro_at = get_recent_output(session_id)
     return {
         "checkpoints": [dict(r) for r in checkpoints],
         "refs": [dict(r) for r in refs],
         "turns": [dict(r) for r in reversed(list(turns))],
-        "recent_output": get_recent_output(session_id),
+        "recent_output": ro_lines,
+        "recent_output_at": ro_at,
         "tool_counts": tool_counts,
         "files": [r["file_path"] for r in files],
     }

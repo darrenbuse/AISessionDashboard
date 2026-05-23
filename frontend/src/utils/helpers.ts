@@ -25,6 +25,24 @@ export function esc(s: string | null | undefined): string {
   return d.innerHTML;
 }
 
+/**
+ * Render an ISO timestamp as a compact relative-time string anchored at `now`.
+ * Returns "" for empty/invalid input so callers can hide the slot.
+ */
+export function formatRelativeTime(
+  iso: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const seconds = Math.max(0, Math.round((now.getTime() - t) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
 /** CSS class for list cards by state. */
 export function listCardClass(
   isRunning: boolean,

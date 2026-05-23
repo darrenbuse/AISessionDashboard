@@ -93,6 +93,7 @@ class TurnResponse(BaseModel):
     turn_index: int
     user_message: str | None = None
     assistant_response: str | None = None
+    timestamp: str | None = None
 
 
 class ToolCountResponse(BaseModel):
@@ -105,6 +106,7 @@ class SessionDetailResponse(BaseModel):
     refs: list[RefResponse] = Field(default_factory=list)
     turns: list[TurnResponse] = Field(default_factory=list)
     recent_output: list[str] = Field(default_factory=list)
+    recent_output_at: str = ""
     tool_counts: list[ToolCountResponse] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
 

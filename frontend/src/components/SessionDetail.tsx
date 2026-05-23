@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { fetchSessionDetail } from "../api";
 import type { SessionDetail as SessionDetailType } from "../types";
+import { formatRelativeTime } from "../utils/helpers";
 
 interface SessionDetailProps {
   sessionId: string;
@@ -52,7 +53,7 @@ export default function SessionDetail({ sessionId }: SessionDetailProps) {
     <>
       <CheckpointsSection checkpoints={data.checkpoints} sessionId={sessionId} />
       <RefsSection refs={data.refs} />
-      <RecentOutputSection lines={data.recent_output} />
+      <RecentOutputSection lines={data.recent_output} lastAt={data.recent_output_at} />
       <TurnsSection turns={data.turns} />
       <ToolCountsSection toolCounts={data.tool_counts} />
     </>
@@ -125,12 +126,29 @@ function RefsSection({ refs }: { refs: SessionDetailType["refs"] }) {
   );
 }
 
-function RecentOutputSection({ lines }: { lines: string[] }) {
+function RecentOutputSection({
+  lines,
+  lastAt,
+}: {
+  lines: string[];
+  lastAt: string;
+}) {
   if (lines.length === 0) return null;
+  const ago = formatRelativeTime(lastAt);
 
   return (
     <div className="detail-section">
-      <h3>📟 Recent Output</h3>
+      <h3>
+        📟 Recent Output{" "}
+        {ago && (
+          <span
+            style={{ fontWeight: "normal", color: "var(--text2)", fontSize: "0.85em" }}
+            title={lastAt}
+          >
+            · last output {ago}
+          </span>
+        )}
+      </h3>
       <pre
         style={{
           background: "var(--surface2)",
@@ -165,8 +183,18 @@ function TurnsSection({ turns }: { turns: SessionDetailType["turns"] }) {
       {turns.map((t, i) => {
         const u = (t.user_message || "").substring(0, 250);
         const a = (t.assistant_response || "").substring(0, 250);
+        const ago = formatRelativeTime(t.timestamp);
         return (
           <div key={i} className="turn-item">
+            {ago && (
+              <div
+                className="turn-time"
+                style={{ color: "var(--text2)", fontSize: "0.8em", marginBottom: 4 }}
+                title={t.timestamp ?? ""}
+              >
+                {ago}
+              </div>
+            )}
             <div className="turn-user">
               👤 {u}
               {t.user_message && t.user_message.length > 250 ? "..." : ""}

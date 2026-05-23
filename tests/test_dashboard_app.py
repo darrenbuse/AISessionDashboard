@@ -235,8 +235,8 @@ def populated_db(mock_db):
         ("sess-1", "/project", "owner/repo", "main", "Test session", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"),
     )
     conn.execute(
-        "INSERT INTO turns VALUES (?,?,?,?)",
-        ("sess-1", 0, "Hello world", "Hi there"),
+        "INSERT INTO turns VALUES (?,?,?,?,?)",
+        ("sess-1", 0, "Hello world", "Hi there", "2026-01-01T00:00:30Z"),
     )
     conn.execute(
         "INSERT INTO checkpoints VALUES (?,?,?,?,?)",
@@ -322,7 +322,7 @@ class TestApiSessionDetail:
         _conn, db_path = populated_db
         with (
             patch("src.dashboard_api.DB_PATH", db_path),
-            patch("src.dashboard_api.get_recent_output", return_value=["line1"]),
+            patch("src.dashboard_api.get_recent_output", return_value=(["line1"], "")),
         ):
             resp = client.get("/api/session/sess-1")
         assert resp.status_code == 200
@@ -332,6 +332,30 @@ class TestApiSessionDetail:
         assert "turns" in data
         assert "files" in data
         assert data["files"] == ["src/foo.py"]
+
+    def test_turn_carries_timestamp(self, client, populated_db):
+        _conn, db_path = populated_db
+        with (
+            patch("src.dashboard_api.DB_PATH", db_path),
+            patch("src.dashboard_api.get_recent_output", return_value=(["line1"], "")),
+        ):
+            resp = client.get("/api/session/sess-1")
+        data = resp.json()
+        assert data["turns"][0]["timestamp"] == "2026-01-01T00:00:30Z"
+
+    def test_recent_output_at_exposed(self, client, populated_db):
+        _conn, db_path = populated_db
+        with (
+            patch("src.dashboard_api.DB_PATH", db_path),
+            patch(
+                "src.dashboard_api.get_recent_output",
+                return_value=(["line1"], "2026-01-01T00:05:00Z"),
+            ),
+        ):
+            resp = client.get("/api/session/sess-1")
+        data = resp.json()
+        assert data["recent_output"] == ["line1"]
+        assert data["recent_output_at"] == "2026-01-01T00:05:00Z"
 
     def test_returns_partial_when_db_missing(self, client, tmp_path):
         missing = str(tmp_path / "nonexistent.db")

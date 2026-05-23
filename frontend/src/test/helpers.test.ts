@@ -12,6 +12,7 @@ import {
   sortStarredFirst,
   listCardClass,
   STATE_LABELS,
+  formatRelativeTime,
 } from "../utils/helpers";
 import type { Session, ProcessInfo } from "../types";
 
@@ -153,6 +154,36 @@ describe("groupSessions()", () => {
     const sessions = [makeSession({ group: "" })];
     const groups = groupSessions(sessions);
     expect(groups[0][0]).toBe("General");
+  });
+});
+
+describe("formatRelativeTime()", () => {
+  const now = new Date("2026-05-23T12:00:00Z");
+
+  it("returns empty string for null/undefined/empty input", () => {
+    expect(formatRelativeTime(null, now)).toBe("");
+    expect(formatRelativeTime(undefined, now)).toBe("");
+    expect(formatRelativeTime("", now)).toBe("");
+  });
+
+  it("returns seconds for recent times", () => {
+    expect(formatRelativeTime("2026-05-23T11:59:55Z", now)).toBe("5s ago");
+  });
+
+  it("returns minutes for sub-hour gaps", () => {
+    expect(formatRelativeTime("2026-05-23T11:57:00Z", now)).toBe("3m ago");
+  });
+
+  it("returns hours for sub-day gaps", () => {
+    expect(formatRelativeTime("2026-05-23T09:00:00Z", now)).toBe("3h ago");
+  });
+
+  it("returns days for older times", () => {
+    expect(formatRelativeTime("2026-05-21T12:00:00Z", now)).toBe("2d ago");
+  });
+
+  it("returns empty string for unparseable input", () => {
+    expect(formatRelativeTime("not-a-date", now)).toBe("");
   });
 });
 
