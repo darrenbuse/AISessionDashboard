@@ -519,6 +519,28 @@ button.hamburger-item {
   padding: 8px 0 2px 0; border-bottom: 1px solid var(--border); margin-top: 4px;
 }
 
+/* Compact tile-grid: denser minmax and tighter gap. Used by the CLI Running
+   strip where each tile represents one live process and we want to fit as
+   many as possible on screen without scroll. */
+.tile-grid-compact {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+/* Compact tile: tighter padding/min-height, smaller title, no reserved
+   bottom strip for PID/kill (we keep the strip but position it without
+   pushing height up via padding-bottom). */
+.tile-card-compact {
+  padding: 10px 12px;
+  padding-bottom: 26px;
+  min-height: 0;
+  gap: 3px;
+}
+.tile-card-compact .tile-title { font-size: 13px; }
+.tile-card-compact .tile-subtitle { font-size: 11px; }
+.tile-card-compact .tile-meta { gap: 4px; margin-top: 2px; }
+.tile-card-compact .tile-pid-kill { font-size: 10px; bottom: 6px; }
+
 /* ===== VIEW TOGGLE ===== */
 .view-toggle { display: flex; gap: 4px; }
 .view-toggle .palette-select {

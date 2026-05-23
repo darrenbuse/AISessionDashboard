@@ -1247,3 +1247,184 @@ describe("SessionGrid", () => {
     expect(screen.queryByText("Visible session")).not.toBeInTheDocument();
   });
 });
+
+describe("SessionGrid — cli mode layout", () => {
+  it("collapses running sessions into a single 'Running' strip", () => {
+    store["dash-group-by"] = "cli";
+    const sessions = [
+      makeSession({
+        id: "r1",
+        summary: "Compiler TDD",
+        is_running: true,
+        instance_label: "DSL · Compiler TDD",
+        group: "integration-modernization",
+      }),
+      makeSession({
+        id: "r2",
+        summary: "Analyze DSX",
+        is_running: true,
+        instance_label: "DSX · Analyze DSX",
+        group: "integration-modernization",
+      }),
+      makeSession({
+        id: "r3",
+        summary: "Refactor Boot",
+        is_running: true,
+        instance_label: "Neo4j · Refactor Boot",
+        group: "integration-modernization",
+      }),
+    ];
+    const { container } = renderWithProvider(
+      <SessionGrid sessions={sessions} processes={{}} isActive={true} />,
+    );
+    const headers = container.querySelectorAll(".group-header");
+    const headerTexts = Array.from(headers).map((h) => h.textContent);
+    // One "Running" header, not three "DSL · ...", "DSX · ...", "Neo4j · ..."
+    expect(headerTexts.filter((t) => t?.includes("Running"))).toHaveLength(1);
+    expect(headerTexts.some((t) => t?.includes("DSL · Compiler"))).toBe(false);
+  });
+
+  it("includes the running count in the Running header", () => {
+    store["dash-group-by"] = "cli";
+    const sessions = [
+      makeSession({ id: "r1", is_running: true, instance_label: "A · x" }),
+      makeSession({ id: "r2", is_running: true, instance_label: "B · y" }),
+      makeSession({ id: "r3", is_running: true, instance_label: "C · z" }),
+    ];
+    const { container } = renderWithProvider(
+      <SessionGrid sessions={sessions} processes={{}} isActive={true} />,
+    );
+    const runningHeader = Array.from(container.querySelectorAll(".group-header")).find(
+      (h) => h.textContent?.includes("Running"),
+    );
+    expect(runningHeader?.textContent).toContain("(3)");
+  });
+
+  it("renders the running strip with the compact tile-grid class", () => {
+    store["dash-group-by"] = "cli";
+    const sessions = [
+      makeSession({ id: "r1", is_running: true, instance_label: "DSL · Compiler" }),
+    ];
+    const { container } = renderWithProvider(
+      <SessionGrid sessions={sessions} processes={{}} isActive={true} />,
+    );
+    expect(container.querySelector(".tile-grid.tile-grid-compact")).not.toBeNull();
+  });
+
+  it("keeps History · <project> sub-groups as separate sections below Running", () => {
+    store["dash-group-by"] = "cli";
+    const sessions = [
+      makeSession({ id: "r1", is_running: true, instance_label: "DSL · Live" }),
+      makeSession({
+        id: "c1",
+        is_running: false,
+        group: "integration-modernization",
+        summary: "Past A",
+      }),
+      makeSession({
+        id: "c2",
+        is_running: false,
+        group: "other-repo",
+        summary: "Past B",
+      }),
+    ];
+    const { container } = renderWithProvider(
+      <SessionGrid sessions={sessions} processes={{}} isActive={true} />,
+    );
+    const headerTexts = Array.from(container.querySelectorAll(".group-header")).map(
+      (h) => h.textContent,
+    );
+    expect(headerTexts.some((t) => t?.includes("Running"))).toBe(true);
+    expect(headerTexts.some((t) => t?.includes("History · integration-modernization"))).toBe(
+      true,
+    );
+    expect(headerTexts.some((t) => t?.includes("History · other-repo"))).toBe(true);
+  });
+
+  it("shows an empty-state message when there are no running sessions", () => {
+    store["dash-group-by"] = "cli";
+    const sessions = [
+      makeSession({
+        id: "c1",
+        is_running: false,
+        group: "integration-modernization",
+        summary: "Past A",
+      }),
+    ];
+    const { container } = renderWithProvider(
+      <SessionGrid sessions={sessions} processes={{}} isActive={true} />,
+    );
+    const headerTexts = Array.from(container.querySelectorAll(".group-header")).map(
+      (h) => h.textContent,
+    );
+    // Still shows Running (0) so the absence is visible at a glance
+    expect(headerTexts.some((t) => t?.includes("Running") && t?.includes("(0)"))).toBe(true);
+  });
+});
+
+describe("SessionTile — compact mode", () => {
+  it("hides the turns badge in compact mode", () => {
+    const { container } = renderWithProvider(
+      <SessionTile
+        session={makeSession({ summary: "Tile", turn_count: 42 })}
+        processInfo={undefined}
+        onOpenDetail={() => {}}
+        compact={true}
+      />,
+    );
+    expect(container.querySelector(".badge-turns")).toBeNull();
+  });
+
+  it("hides the star toggle in compact mode", () => {
+    const { container } = renderWithProvider(
+      <SessionTile
+        session={makeSession({ summary: "Tile" })}
+        processInfo={undefined}
+        onOpenDetail={() => {}}
+        compact={true}
+      />,
+    );
+    expect(container.querySelector(".star-btn")).toBeNull();
+  });
+
+  it("still shows the last-output line when present", () => {
+    renderWithProvider(
+      <SessionTile
+        session={makeSession({
+          summary: "Tile",
+          is_running: true,
+          last_output_at: new Date(Date.now() - 60_000).toISOString(),
+        })}
+        processInfo={undefined}
+        onOpenDetail={() => {}}
+        compact={true}
+      />,
+    );
+    expect(screen.getByText(/last output/)).toBeInTheDocument();
+  });
+
+  it("applies the tile-card-compact class", () => {
+    const { container } = renderWithProvider(
+      <SessionTile
+        session={makeSession({ summary: "Tile" })}
+        processInfo={undefined}
+        onOpenDetail={() => {}}
+        compact={true}
+      />,
+    );
+    expect(container.querySelector(".tile-card-compact")).not.toBeNull();
+  });
+
+  it("still renders the live dot when running and compact", () => {
+    const proc = makeProcess({ state: "working" });
+    const { container } = renderWithProvider(
+      <SessionTile
+        session={makeSession({ summary: "Tile", is_running: true })}
+        processInfo={proc}
+        onOpenDetail={() => {}}
+        compact={true}
+      />,
+    );
+    expect(container.querySelector(".live-dot")).not.toBeNull();
+  });
+});

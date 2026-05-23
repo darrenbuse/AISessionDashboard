@@ -15,9 +15,17 @@ interface SessionTileProps {
   session: Session;
   processInfo: ProcessInfo | undefined;
   onOpenDetail: (id: string, title: string) => void;
+  /**
+   * Render a slimmer variant for dense layouts (e.g. the Running strip in
+   * cli-grouping mode). Hides secondary chrome: started-ago line, branch,
+   * recent-activity, turn/checkpoint badges, MCP badges, star/copy buttons.
+   * Keeps the things that matter for live triage: title, state, last output,
+   * waiting context, bg-tasks, focus + kill.
+   */
+  compact?: boolean;
 }
 
-export default function SessionTile({ session: s, processInfo, onOpenDetail }: SessionTileProps) {
+export default function SessionTile({ session: s, processInfo, onOpenDetail, compact = false }: SessionTileProps) {
   const { starredSessions } = useAppState();
   const dispatch = useAppDispatch();
 
@@ -51,11 +59,24 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
     setTimeout(() => { btn.textContent = "🪪"; }, COPY_FEEDBACK_MS);
   };
 
+  // Prefer the instance label in compact mode — it's the unit the user
+  // thinks in (e.g. "DSL · Compiler TDD"). Fall back to summary/untitled.
+  const compactTitle =
+    (s.instance_label && s.instance_label.trim()) ||
+    s.summary ||
+    "(Untitled)";
+
   return (
-    <div className={`tile-card ${tileClass}`} data-source={s.source || "copilot"} onClick={handleClick}>
-      <div className="tile-subtitle" style={{ fontSize: 11, opacity: 0.7 }}>
-        started {s.created_ago}
-      </div>
+    <div
+      className={`tile-card ${tileClass}${compact ? " tile-card-compact" : ""}`}
+      data-source={s.source || "copilot"}
+      onClick={handleClick}
+    >
+      {!compact && (
+        <div className="tile-subtitle" style={{ fontSize: 11, opacity: 0.7 }}>
+          started {s.created_ago}
+        </div>
+      )}
 
       {/* Title row */}
       <div className="tile-top">
@@ -73,9 +94,13 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
               : `Session: ${s.summary || "(Untitled session)"}`
           }
         >
-          {(isRunning || isRemote) && s.intent ? `🤖 ${s.intent}` : s.summary || "(Untitled session)"}
+          {compact
+            ? compactTitle
+            : (isRunning || isRemote) && s.intent
+              ? `🤖 ${s.intent}`
+              : s.summary || "(Untitled session)"}
         </div>
-        {isRunning && processInfo?.window_title && processInfo.window_title !== s.summary && !(s.intent && processInfo.window_title.includes(s.intent)) && (
+        {!compact && isRunning && processInfo?.window_title && processInfo.window_title !== s.summary && !(s.intent && processInfo.window_title.includes(s.intent)) && (
           <div className="tile-subtitle" style={{ opacity: 0.7 }} data-tip={`Window: ${processInfo.window_title}`}>
             🪟 {processInfo.window_title}
           </div>
@@ -85,8 +110,8 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
         )}
       </div>
 
-      {/* Branch */}
-      {s.branch && (
+      {/* Branch — hidden in compact */}
+      {!compact && s.branch && (
         <div className="tile-subtitle">
           <span
             className="branch-badge"
@@ -97,14 +122,14 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
         </div>
       )}
 
-      {/* Recent activity */}
-      {s.recent_activity && (
+      {/* Recent activity — hidden in compact */}
+      {!compact && s.recent_activity && (
         <div className="tile-subtitle" style={{ color: "var(--accent)" }} data-tip={`Latest checkpoint: ${s.recent_activity}`}>
           {s.recent_activity}
         </div>
       )}
 
-      {/* Last tool output timestamp (running sessions only) */}
+      {/* Last tool output timestamp — always shown when present (key for hang detection) */}
       {s.last_output_at && (
         <div
           className="tile-subtitle"
@@ -115,7 +140,7 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
         </div>
       )}
 
-      {/* Waiting context */}
+      {/* Waiting context — always shown when present (actionable) */}
       {isWaiting && processInfo!.waiting_context && (
         <div className="tile-subtitle" style={{ color: "var(--yellow)" }} data-tip={`Waiting for: ${processInfo!.waiting_context}`}>
           {processInfo!.waiting_context.substring(0, 80)}
@@ -133,13 +158,13 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
             label={`⚙️ ${processInfo!.bg_tasks} bg`}
           />
         )}
-        <span className="badge badge-turns">💬 {s.turn_count}</span>
-        {s.checkpoint_count > 0 && (
+        {!compact && <span className="badge badge-turns">💬 {s.turn_count}</span>}
+        {!compact && s.checkpoint_count > 0 && (
           <span className="badge badge-cp" data-tip={`${s.checkpoint_count} checkpoint${s.checkpoint_count !== 1 ? "s" : ""}`}>
             🏁 {s.checkpoint_count}
           </span>
         )}
-        {s.mcp_servers?.map((m) => (
+        {!compact && s.mcp_servers?.map((m) => (
           <span key={m} className="badge badge-mcp">🔌 {m}</span>
         ))}
         {isRunning && !isRemote && (
@@ -147,15 +172,17 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
             👁️
           </span>
         )}
-        {!isRemote && <span className="badge badge-focus" onClick={handleCopy} data-tip="Copy resume command">📋</span>}
-        <span className="badge badge-focus" onClick={handleCopyId} data-tip="Copy session ID">🪪</span>
-        <span
-          className="badge badge-focus star-btn"
-          onClick={(e) => { stop(e); dispatch({ type: "TOGGLE_STAR", sessionId: s.id }); }}
-          data-tip={isStarred ? "Unpin session" : "Pin session"}
-        >
-          {isStarred ? "⭐" : "☆"}
-        </span>
+        {!compact && !isRemote && <span className="badge badge-focus" onClick={handleCopy} data-tip="Copy resume command">📋</span>}
+        {!compact && <span className="badge badge-focus" onClick={handleCopyId} data-tip="Copy session ID">🪪</span>}
+        {!compact && (
+          <span
+            className="badge badge-focus star-btn"
+            onClick={(e) => { stop(e); dispatch({ type: "TOGGLE_STAR", sessionId: s.id }); }}
+            data-tip={isStarred ? "Unpin session" : "Pin session"}
+          >
+            {isStarred ? "⭐" : "☆"}
+          </span>
+        )}
         {isRemote && (
           <span className="badge badge-mcp" data-tip={`Remote machine: ${s.machine_name}`}>
             🖥️ {s.machine_name}
@@ -163,7 +190,7 @@ export default function SessionTile({ session: s, processInfo, onOpenDetail }: S
         )}
       </div>
 
-      {/* PID + kill button */}
+      {/* PID + kill button — kept in compact (it's a primary action for live procs) */}
       {isRunning && !isRemote && processInfo!.pid > 0 && (
         <div className="tile-pid-kill" onClick={stop}>
           PID {processInfo!.pid}{" "}
