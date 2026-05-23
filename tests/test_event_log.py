@@ -1,0 +1,295 @@
+"""Tests for the session event-log parser."""
+
+import json
+
+import pytest
+
+from src.event_log import get_session_event_log
+
+
+def _write_events(tmp_path, session_id, events):
+    """Helper: write events.jsonl for a session under tmp_path."""
+    d = tmp_path / session_id
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "events.jsonl", "w") as f:
+        for evt in events:
+            f.write(json.dumps(evt) + "\n")
+
+
+def test_returns_empty_when_no_events_file(tmp_path, monkeypatch):
+    from src import event_log
+
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+    log = get_session_event_log("missing")
+    assert log.main == []
+    assert log.subagents == []
+
+
+def test_parses_tool_execution_into_single_paired_entry(tmp_path, monkeypatch):
+    """tool.execution_start and matching tool.execution_complete collapse into one entry with duration."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {
+                "toolCallId": "t1",
+                "toolName": "view",
+                "arguments": {"path": "/some/file.py"},
+            },
+        },
+        {
+            "type": "tool.execution_complete",
+            "timestamp": "2026-05-23T10:00:01.500Z",
+            "data": {"toolCallId": "t1", "success": True},
+        },
+    ]
+    _write_events(tmp_path, "sess-paired", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-paired")
+    assert len(log.main) == 1
+    entry = log.main[0]
+    assert entry.type == "tool.execution_start"
+    assert entry.tool_call_id == "t1"
+    assert "view" in entry.summary
+    assert "/some/file.py" in entry.summary
+    assert entry.duration_ms == 1500
+    assert entry.success is True
+
+
+def test_unpaired_tool_start_still_emitted_without_duration(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "t1", "toolName": "bash", "arguments": {"command": "ls -la"}},
+        },
+        # No matching complete — tool still running
+    ]
+    _write_events(tmp_path, "sess-pending", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-pending")
+    assert len(log.main) == 1
+    assert log.main[0].duration_ms is None
+    assert log.main[0].success is None
+    assert "bash" in log.main[0].summary
+
+
+def test_failed_tool_marked_success_false(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "t1", "toolName": "bash", "arguments": {"command": "false"}},
+        },
+        {
+            "type": "tool.execution_complete",
+            "timestamp": "2026-05-23T10:00:00.200Z",
+            "data": {"toolCallId": "t1", "success": False},
+        },
+    ]
+    _write_events(tmp_path, "sess-fail", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-fail")
+    assert log.main[0].success is False
+
+
+def test_assistant_message_summary_uses_content(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"content": "I'll start by reading the file." * 10},
+        },
+    ]
+    _write_events(tmp_path, "sess-msg", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-msg")
+    assert len(log.main) == 1
+    assert log.main[0].summary.startswith("I'll start by reading the file")
+    assert "…" in log.main[0].summary or len(log.main[0].summary) <= 130
+
+
+def test_assistant_message_falls_back_to_tool_requests(tmp_path, monkeypatch):
+    """When assistant.message has empty content but tool requests, surface those."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "assistant.message",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {
+                "content": "",
+                "toolRequests": [
+                    {"name": "view", "arguments": {}},
+                    {"name": "edit", "arguments": {}},
+                ],
+            },
+        },
+    ]
+    _write_events(tmp_path, "sess-tr", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-tr")
+    assert "view" in log.main[0].summary
+    assert "edit" in log.main[0].summary
+
+
+def test_skips_noisy_event_types(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {"type": "hook.start", "timestamp": "2026-05-23T10:00:00.000Z", "data": {}},
+        {"type": "hook.end", "timestamp": "2026-05-23T10:00:00.100Z", "data": {}},
+        {"type": "assistant.turn_start", "timestamp": "2026-05-23T10:00:00.200Z", "data": {}},
+        {"type": "assistant.turn_end", "timestamp": "2026-05-23T10:00:00.300Z", "data": {}},
+        {"type": "session.start", "timestamp": "2026-05-23T10:00:00.400Z", "data": {}},
+        {
+            "type": "user.message",
+            "timestamp": "2026-05-23T10:00:00.500Z",
+            "data": {"content": "real entry"},
+        },
+    ]
+    _write_events(tmp_path, "sess-noise", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-noise")
+    assert len(log.main) == 1
+    assert log.main[0].type == "user.message"
+
+
+def test_subagent_events_grouped_under_their_agent(tmp_path, monkeypatch):
+    """Events with agentId go to that subagent's stream, not main."""
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {
+                "toolCallId": "agent-1",
+                "agentName": "code-review",
+                "agentDisplayName": "Code Review Agent",
+                "agentDescription": "Reviews diff",
+            },
+        },
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:01.000Z",
+            "agentId": "agent-1",
+            "data": {"toolCallId": "t-sub-1", "toolName": "view", "arguments": {"path": "/a.py"}},
+        },
+        {
+            "type": "tool.execution_complete",
+            "timestamp": "2026-05-23T10:00:02.000Z",
+            "agentId": "agent-1",
+            "data": {"toolCallId": "t-sub-1", "success": True},
+        },
+        {
+            "type": "tool.execution_start",
+            "timestamp": "2026-05-23T10:00:03.000Z",
+            "data": {"toolCallId": "t-main", "toolName": "edit", "arguments": {"file_path": "/b.py"}},
+        },
+        {
+            "type": "tool.execution_complete",
+            "timestamp": "2026-05-23T10:00:03.500Z",
+            "data": {"toolCallId": "t-main", "success": True},
+        },
+        {
+            "type": "subagent.completed",
+            "timestamp": "2026-05-23T10:00:04.000Z",
+            "data": {"toolCallId": "agent-1"},
+        },
+    ]
+    _write_events(tmp_path, "sess-sub", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-sub")
+
+    # Main has: subagent.started, the main tool call, subagent.completed
+    main_types = [e.type for e in log.main]
+    assert "subagent.started" in main_types
+    assert "tool.execution_start" in main_types  # the main edit
+    assert "subagent.completed" in main_types
+
+    # Subagent has its own tool stream with the view call
+    assert len(log.subagents) == 1
+    sub = log.subagents[0]
+    assert sub.agent_id == "agent-1"
+    assert sub.agent_name == "Code Review Agent"
+    assert sub.agent_description == "Reviews diff"
+    assert sub.started_at == "2026-05-23T10:00:00.000Z"
+    assert sub.completed_at == "2026-05-23T10:00:04.000Z"
+    assert len(sub.events) == 1
+    assert sub.events[0].type == "tool.execution_start"
+    assert "view" in sub.events[0].summary
+    assert sub.events[0].duration_ms == 1000
+
+
+def test_subagents_sorted_most_recent_first(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = [
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T10:00:00.000Z",
+            "data": {"toolCallId": "agent-old", "agentName": "alpha"},
+        },
+        {
+            "type": "subagent.started",
+            "timestamp": "2026-05-23T11:00:00.000Z",
+            "data": {"toolCallId": "agent-new", "agentName": "beta"},
+        },
+    ]
+    _write_events(tmp_path, "sess-many-subs", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-many-subs")
+    assert [s.agent_id for s in log.subagents] == ["agent-new", "agent-old"]
+
+
+def test_limit_main_keeps_most_recent_entries(tmp_path, monkeypatch):
+    from src import event_log
+
+    events = []
+    for i in range(120):
+        events.append({
+            "type": "user.message",
+            "timestamp": f"2026-05-23T10:{i:02d}:00.000Z",
+            "data": {"content": f"msg {i}"},
+        })
+    _write_events(tmp_path, "sess-bulk", events)
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+
+    log = get_session_event_log("sess-bulk", limit_main=50)
+    assert len(log.main) == 50
+    # Most recent kept (msg 119 is the last by timestamp)
+    assert log.main[-1].summary == "msg 119"
+    assert log.main[0].summary == "msg 70"
+
+
+def test_malformed_lines_skipped(tmp_path, monkeypatch):
+    from src import event_log
+
+    d = tmp_path / "sess-bad"
+    d.mkdir()
+    with open(d / "events.jsonl", "w") as f:
+        f.write('{"type":"user.message","timestamp":"2026-05-23T10:00:00.000Z","data":{"content":"ok"}}\n')
+        f.write("not json at all\n")
+        f.write("\n")
+        f.write('{"type":"user.message","timestamp":"2026-05-23T10:00:01.000Z","data":{"content":"also ok"}}\n')
+
+    monkeypatch.setattr(event_log, "EVENTS_DIR", str(tmp_path))
+    log = get_session_event_log("sess-bad")
+    assert [e.summary for e in log.main] == ["ok", "also ok"]

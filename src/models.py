@@ -71,3 +71,40 @@ class RunningCache:
 
     data: dict[str, ProcessInfo] = field(default_factory=dict)
     time: float = 0.0
+
+
+@dataclass
+class EventLogEntry:
+    """One entry in a session's timestamped event log.
+
+    Pairs ``tool.execution_start`` with its matching ``tool.execution_complete``
+    so a tool call shows as a single entry with duration.
+    """
+
+    timestamp: str = ""
+    type: str = ""
+    summary: str = ""
+    tool_call_id: str = ""
+    duration_ms: int | None = None
+    success: bool | None = None
+    agent_id: str = ""
+
+
+@dataclass
+class SubagentLog:
+    """The event stream for a single dispatched subagent."""
+
+    agent_id: str = ""
+    agent_name: str = ""
+    agent_description: str = ""
+    started_at: str = ""
+    completed_at: str = ""
+    events: list[EventLogEntry] = field(default_factory=list)
+
+
+@dataclass
+class SessionEventLog:
+    """A session's timestamped activity, split between main process and subagents."""
+
+    main: list[EventLogEntry] = field(default_factory=list)
+    subagents: list[SubagentLog] = field(default_factory=list)
