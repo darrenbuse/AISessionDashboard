@@ -8,7 +8,12 @@
 
 import { useEffect, useState } from "react";
 import { fetchSessionDetail } from "../api";
-import type { SessionDetail as SessionDetailType } from "../types";
+import type {
+  SessionDetail as SessionDetailType,
+  SessionEventLog,
+  EventLogEntry,
+  SubagentLog,
+} from "../types";
 import { formatRelativeTime } from "../utils/helpers";
 
 interface SessionDetailProps {
@@ -38,12 +43,15 @@ export default function SessionDetail({ sessionId }: SessionDetailProps) {
   if (error) return <div className="empty">Error loading details.</div>;
   if (!data) return <div className="loading">Loading...</div>;
 
+  const events = data.events ?? { main: [], subagents: [] };
   const hasContent =
     data.checkpoints.length > 0 ||
     data.refs.length > 0 ||
     data.recent_output.length > 0 ||
     data.turns.length > 0 ||
-    data.tool_counts.length > 0;
+    data.tool_counts.length > 0 ||
+    events.main.length > 0 ||
+    events.subagents.length > 0;
 
   if (!hasContent) {
     return <div className="empty">No additional details for this session.</div>;
@@ -53,6 +61,7 @@ export default function SessionDetail({ sessionId }: SessionDetailProps) {
     <>
       <CheckpointsSection checkpoints={data.checkpoints} sessionId={sessionId} />
       <RefsSection refs={data.refs} />
+      <EventLogSection events={events} />
       <RecentOutputSection lines={data.recent_output} lastAt={data.recent_output_at} />
       <TurnsSection turns={data.turns} />
       <ToolCountsSection toolCounts={data.tool_counts} />
@@ -272,6 +281,173 @@ function ToolCountsSection({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// ── EventLogSection ─────────────────────────────────────────────────────────
+
+function formatClock(iso: string): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
+function formatDuration(ms: number | null): string {
+  if (ms == null) return "";
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.floor(ms / 60_000)}m${Math.floor((ms % 60_000) / 1000)}s`;
+}
+
+const TYPE_ICON: Record<string, string> = {
+  "tool.execution_start": "▶",
+  "assistant.message": "💬",
+  "user.message": "👤",
+  "subagent.started": "🚀",
+  "subagent.completed": "🎯",
+  "session.compaction_start": "🗜",
+  "session.compaction_complete": "🗜",
+  "session.task_complete": "✅",
+  "session.error": "⚠️",
+  "skill.invoked": "✨",
+};
+
+function EventLogRow({ entry }: { entry: EventLogEntry }) {
+  const icon = TYPE_ICON[entry.type] ?? "·";
+  const clock = formatClock(entry.timestamp);
+  const dur = formatDuration(entry.duration_ms);
+  const failed = entry.success === false;
+  const showStatus = entry.type === "tool.execution_start";
+  return (
+    <div
+      className="event-log-row"
+      style={{
+        display: "grid",
+        gridTemplateColumns: "62px 18px 1fr auto",
+        gap: 8,
+        padding: "2px 0",
+        fontSize: 12,
+        fontFamily: "'Cascadia Code','Fira Code',monospace",
+        color: failed ? "var(--red, #e85555)" : "var(--text1)",
+        borderBottom: "1px solid var(--border)",
+      }}
+      title={entry.timestamp}
+    >
+      <span style={{ color: "var(--text2)" }}>{clock}</span>
+      <span aria-hidden="true">{icon}</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {entry.summary || entry.type}
+        {showStatus && entry.success === false && (
+          <span style={{ marginLeft: 6, color: "var(--red, #e85555)" }}>✗</span>
+        )}
+        {showStatus && entry.success === true && entry.duration_ms != null && (
+          <span style={{ marginLeft: 6, color: "var(--green, #4caf50)" }}>✓</span>
+        )}
+      </span>
+      <span style={{ color: "var(--text2)", minWidth: 50, textAlign: "right" }}>{dur}</span>
+    </div>
+  );
+}
+
+function SubagentBlock({ sub }: { sub: SubagentLog }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const startedClock = formatClock(sub.started_at);
+  const isComplete = !!sub.completed_at;
+  const totalMs = isComplete && sub.started_at
+    ? Date.parse(sub.completed_at) - Date.parse(sub.started_at)
+    : null;
+  return (
+    <div style={{ marginTop: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+      <div
+        onClick={() => setCollapsed((c) => !c)}
+        style={{
+          cursor: "pointer",
+          padding: "6px 10px",
+          background: "var(--surface2)",
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          fontSize: 12,
+          fontFamily: "'Cascadia Code','Fira Code',monospace",
+        }}
+        title={sub.agent_description}
+      >
+        <span aria-hidden="true">{collapsed ? "▶" : "▼"}</span>
+        <span style={{ color: "var(--text2)" }}>{startedClock}</span>
+        <span aria-hidden="true">🚀</span>
+        <strong style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {sub.agent_name || "(unknown agent)"}
+          {sub.agent_description ? `: ${sub.agent_description.substring(0, 80)}` : ""}
+        </strong>
+        <span style={{ color: isComplete ? "var(--green, #4caf50)" : "var(--accent)" }}>
+          {isComplete ? "done" : "running"}
+        </span>
+        {totalMs != null && (
+          <span style={{ color: "var(--text2)" }}>{formatDuration(totalMs)}</span>
+        )}
+        <span style={{ color: "var(--text2)" }}>· {sub.events.length} events</span>
+      </div>
+      {!collapsed && sub.events.length > 0 && (
+        <div style={{ padding: "4px 10px" }}>
+          {sub.events.map((e, i) => (
+            <EventLogRow key={`${e.timestamp}-${i}`} entry={e} />
+          ))}
+        </div>
+      )}
+      {!collapsed && sub.events.length === 0 && (
+        <div style={{ padding: "8px 10px", color: "var(--text2)", fontSize: 12 }}>
+          No subagent activity in window.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EventLogSection({ events }: { events: SessionEventLog }) {
+  if (events.main.length === 0 && events.subagents.length === 0) return null;
+  const lastMain = events.main[events.main.length - 1];
+  const ago = lastMain ? formatRelativeTime(lastMain.timestamp) : "";
+  return (
+    <div className="detail-section">
+      <h3>
+        📜 Activity log{" "}
+        {ago && (
+          <span style={{ fontWeight: "normal", color: "var(--text2)", fontSize: "0.85em" }}>
+            · last event {ago}
+          </span>
+        )}
+      </h3>
+      {events.main.length > 0 && (
+        <div
+          style={{
+            background: "var(--surface2)",
+            borderRadius: 6,
+            padding: "6px 10px",
+            maxHeight: 320,
+            overflowY: "auto",
+          }}
+        >
+          {events.main.map((e, i) => (
+            <EventLogRow key={`${e.timestamp}-${i}`} entry={e} />
+          ))}
+        </div>
+      )}
+      {events.subagents.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>
+            Background tasks ({events.subagents.length})
+          </div>
+          {events.subagents.map((sub) => (
+            <SubagentBlock key={sub.agent_id} sub={sub} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

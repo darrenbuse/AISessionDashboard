@@ -1167,6 +1167,93 @@ describe("SessionDetail", () => {
       expect(screen.getByText(/\.\.\./)).toBeInTheDocument();
     });
   });
+
+  it("renders Activity log with main entries and a Background tasks block", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        checkpoints: [],
+        refs: [],
+        turns: [],
+        recent_output: [],
+        tool_counts: [],
+        files: [],
+        events: {
+          main: [
+            {
+              timestamp: "2026-05-23T10:00:00.000Z",
+              type: "tool.execution_start",
+              summary: "view path=/foo.py",
+              tool_call_id: "t1",
+              duration_ms: 250,
+              success: true,
+              agent_id: "",
+            },
+            {
+              timestamp: "2026-05-23T10:00:05.000Z",
+              type: "assistant.message",
+              summary: "Looking at file foo.py",
+              tool_call_id: "",
+              duration_ms: null,
+              success: null,
+              agent_id: "",
+            },
+          ],
+          subagents: [
+            {
+              agent_id: "a1",
+              agent_name: "Code Review",
+              agent_description: "Reviews diff",
+              started_at: "2026-05-23T10:00:10.000Z",
+              completed_at: "2026-05-23T10:00:15.000Z",
+              events: [
+                {
+                  timestamp: "2026-05-23T10:00:12.000Z",
+                  type: "tool.execution_start",
+                  summary: "bash command=git diff",
+                  tool_call_id: "t2",
+                  duration_ms: 1200,
+                  success: true,
+                  agent_id: "a1",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    renderWithProvider(<SessionDetail sessionId="evtlog-test" />);
+    await waitFor(() => {
+      expect(screen.getByText(/Activity log/)).toBeInTheDocument();
+      expect(screen.getByText(/view path=\/foo\.py/)).toBeInTheDocument();
+      expect(screen.getByText(/Looking at file foo\.py/)).toBeInTheDocument();
+      expect(screen.getByText(/Background tasks/)).toBeInTheDocument();
+      expect(screen.getByText(/Code Review/)).toBeInTheDocument();
+      expect(screen.getByText(/bash command=git diff/)).toBeInTheDocument();
+    });
+  });
+
+  it("does not render Activity log section when events is empty", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        checkpoints: [{ checkpoint_number: 1, title: "Setup", overview: "x", next_steps: "y" }],
+        refs: [],
+        turns: [],
+        recent_output: [],
+        tool_counts: [],
+        files: [],
+        events: { main: [], subagents: [] },
+      }),
+    });
+    renderWithProvider(<SessionDetail sessionId="noevt-test" />);
+    await waitFor(() => {
+      expect(screen.getByText(/Setup/)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Activity log/)).toBeNull();
+  });
 });
 
 // ── SessionGrid ──────────────────────────────────────────────────────────────

@@ -83,6 +83,33 @@ export interface Turn {
   timestamp: string | null;
 }
 
+/** One entry in a session's timestamped event log. */
+export interface EventLogEntry {
+  timestamp: string;
+  type: string;
+  summary: string;
+  tool_call_id: string;
+  duration_ms: number | null;
+  success: boolean | null;
+  agent_id: string;
+}
+
+/** Event stream for a single dispatched subagent. */
+export interface SubagentLog {
+  agent_id: string;
+  agent_name: string;
+  agent_description: string;
+  started_at: string;
+  completed_at: string;
+  events: EventLogEntry[];
+}
+
+/** A session's timestamped activity, split between main process and subagents. */
+export interface SessionEventLog {
+  main: EventLogEntry[];
+  subagents: SubagentLog[];
+}
+
 /** Tool usage count returned within GET /api/session/:id. */
 export interface ToolCount {
   name: string;
@@ -98,6 +125,7 @@ export interface SessionDetail {
   recent_output_at: string;
   tool_counts: ToolCount[];
   files: string[];
+  events: SessionEventLog;
 }
 
 /** Map of session_id → ProcessInfo from GET /api/processes. */
