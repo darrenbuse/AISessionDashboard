@@ -53,6 +53,7 @@ from .constants import (
     VERSION_CACHE_TTL,
 )
 from .grouping import get_group_name
+from .instance_label import apply_instance_fields
 from .models import EventData, ProcessInfo, VersionCache
 from .process_tracker import (
     focus_session_window,
@@ -307,6 +308,7 @@ def _enrich_session(s: dict, proc: ProcessInfo | None, evt: EventData) -> dict:
     s["tool_calls"] = evt.tool_calls
     s["subagent_runs"] = evt.subagent_runs
     s["intent"] = evt.intent
+    apply_instance_fields(s, proc)
 
     # Don't send large text fields to the client
     s.pop("first_msg", None)

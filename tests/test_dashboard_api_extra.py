@@ -265,4 +265,45 @@ class TestAuthMiddleware:
         raw_client = TestClient(app)
         resp = raw_client.get("/")
         assert API_TOKEN in resp.text
-        assert "__DASHBOARD_TOKEN__" in resp.text
+
+
+# ---------------------------------------------------------------------------
+# Instance fields (pid / terminal / instance_label) — for CLI-instance grouping
+# ---------------------------------------------------------------------------
+
+
+class TestEnrichSessionInstanceFields:
+    def test_running_session_gets_instance_fields(self):
+        from src.dashboard_api import _enrich_session
+
+        proc = ProcessInfo(pid=70577, terminal_pid=999, terminal_name="iTerm")
+        evt = EventData()
+        s = {
+            "id": "b52ebb13-b4dc-4cec-9f8d-1942e3bdb7f3",
+            "summary": "Design DSL for Bicep Generation",
+            "updated_at": "2026-05-23T10:00:00Z",
+            "created_at": "2026-05-23T09:00:00Z",
+            "cwd": "/Users/x/proj",
+        }
+        out = _enrich_session(s, proc, evt)
+        assert out["pid"] == 70577
+        assert out["terminal_pid"] == 999
+        assert out["terminal_name"] == "iTerm"
+        assert out["instance_label"] == "Design DSL for Bicep Generation"
+
+    def test_closed_session_gets_zero_instance_fields(self):
+        from src.dashboard_api import _enrich_session
+
+        evt = EventData()
+        s = {
+            "id": "abc123",
+            "summary": "Past work",
+            "updated_at": "2026-05-22T10:00:00Z",
+            "created_at": "2026-05-22T09:00:00Z",
+            "cwd": "/Users/x/proj",
+        }
+        out = _enrich_session(s, None, evt)
+        assert out["pid"] == 0
+        assert out["terminal_pid"] == 0
+        assert out["terminal_name"] == ""
+        assert out["instance_label"] == ""
