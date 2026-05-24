@@ -10,7 +10,7 @@ import {
   STATE_LABELS,
   TILE_STATE_CLASS,
 } from "../constants";
-import type { Session, ProcessInfo } from "../types";
+import type { Session, ProcessInfo, SubagentLog } from "../types";
 
 // Re-export the constant lookup tables so existing imports keep working
 export { STATE_LABELS, STATE_BADGE_CLASS, TILE_STATE_CLASS };
@@ -23,6 +23,56 @@ export function esc(s: string | null | undefined): string {
   const d = document.createElement("div");
   d.textContent = s;
   return d.innerHTML;
+}
+
+/**
+ * Partition subagents into "visible at a glance" and "hidden behind show-more".
+ *
+ * Rules:
+ *   - Subagents whose status is "running" are always visible (they're the
+ *     things you actually care about).
+ *   - Subagents with a `completed_at` falling within `windowMs` of the
+ *     latest `started_at` across all subagents are visible too — the idea
+ *     is that anything finishing close to the current batch is relevant
+ *     context. Everything older gets hidden until the user asks for it.
+ *   - Subagents without a usable `started_at`/`completed_at` are treated
+ *     as visible (better to show than silently swallow).
+ *
+ * Input order is preserved within each partition so the caller's existing
+ * sort (running first, then completed by recency) still holds.
+ */
+export function partitionRecentSubagents(
+  subagents: SubagentLog[],
+  windowMs: number,
+): { visible: SubagentLog[]; hidden: SubagentLog[] } {
+  const startTimes = subagents
+    .map((s) => Date.parse(s.started_at || ""))
+    .filter((n) => !Number.isNaN(n));
+  if (startTimes.length === 0) {
+    return { visible: [...subagents], hidden: [] };
+  }
+  const anchor = Math.max(...startTimes);
+  const cutoff = anchor - windowMs;
+  const visible: SubagentLog[] = [];
+  const hidden: SubagentLog[] = [];
+  for (const sub of subagents) {
+    if (sub.status === "running") {
+      visible.push(sub);
+      continue;
+    }
+    const completedMs = Date.parse(sub.completed_at || "");
+    if (Number.isNaN(completedMs)) {
+      // No timestamp to compare — keep it visible so we don't lose it.
+      visible.push(sub);
+      continue;
+    }
+    if (completedMs >= cutoff) {
+      visible.push(sub);
+    } else {
+      hidden.push(sub);
+    }
+  }
+  return { visible, hidden };
 }
 
 /**

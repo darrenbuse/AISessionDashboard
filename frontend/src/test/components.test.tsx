@@ -1349,6 +1349,83 @@ describe("SessionDetail", () => {
     ).toBeInTheDocument();
   });
 
+  it("hides old subagents behind a show-more toggle when many are present", async () => {
+    // Latest dispatch at 10:00; the 15-min window includes "fresh" at 09:50
+    // but NOT "old" at 08:00.
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        checkpoints: [],
+        refs: [],
+        turns: [],
+        recent_output: [],
+        tool_counts: [],
+        files: [],
+        events: {
+          main: [],
+          subagents: [
+            {
+              agent_id: "live",
+              agent_name: "Live Agent",
+              agent_description: "",
+              started_at: "2026-05-24T10:00:00.000Z",
+              completed_at: "",
+              status: "running",
+              error: "",
+              prompt: "",
+              total_events: 0,
+              messages: [],
+              events: [],
+            },
+            {
+              agent_id: "fresh",
+              agent_name: "Fresh Agent",
+              agent_description: "",
+              started_at: "2026-05-24T09:50:00.000Z",
+              completed_at: "2026-05-24T09:55:00.000Z",
+              status: "completed",
+              error: "",
+              prompt: "",
+              total_events: 0,
+              messages: [],
+              events: [],
+            },
+            {
+              agent_id: "old",
+              agent_name: "Old Agent",
+              agent_description: "",
+              started_at: "2026-05-24T08:00:00.000Z",
+              completed_at: "2026-05-24T08:05:00.000Z",
+              status: "completed",
+              error: "",
+              prompt: "",
+              total_events: 0,
+              messages: [],
+              events: [],
+            },
+          ],
+        },
+      }),
+    });
+    renderWithProvider(<SessionDetail sessionId="show-more-test" />);
+    await waitFor(() => {
+      expect(screen.getByText(/Live Agent/)).toBeInTheDocument();
+    });
+    // Recent ones visible, old one hidden
+    expect(screen.getByText(/Fresh Agent/)).toBeInTheDocument();
+    expect(screen.queryByText(/Old Agent/)).toBeNull();
+    // Header shows total + showing count
+    expect(screen.getByText(/Background tasks \(3 · showing 2\)/)).toBeInTheDocument();
+    // Button reveals the older one
+    const showMore = screen.getByRole("button", { name: /Show 1 older task/ });
+    fireEvent.click(showMore);
+    expect(screen.getByText(/Old Agent/)).toBeInTheDocument();
+    // And toggles back
+    fireEvent.click(screen.getByRole("button", { name: /Hide 1 older task/ }));
+    expect(screen.queryByText(/Old Agent/)).toBeNull();
+  });
+
   it("polls detail endpoint and preserves expanded subagent state across refreshes", async () => {
     vi.useFakeTimers();
     const makeData = (extraMessage?: string) => ({

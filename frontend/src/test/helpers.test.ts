@@ -13,6 +13,7 @@ import {
   listCardClass,
   STATE_LABELS,
   formatRelativeTime,
+  partitionRecentSubagents,
 } from "../utils/helpers";
 import type { Session, ProcessInfo } from "../types";
 
@@ -155,6 +156,105 @@ describe("groupSessions()", () => {
     const sessions = [makeSession({ group: "" })];
     const groups = groupSessions(sessions);
     expect(groups[0][0]).toBe("General");
+  });
+});
+
+describe("partitionRecentSubagents()", () => {
+  // Sessions with lots of subagents become unscrollable; the helper
+  // splits them into "visible at a glance" and "older, behind show-more".
+  const fifteenMin = 15 * 60 * 1000;
+
+  function makeSub(over: Partial<{
+    agent_id: string;
+    started_at: string;
+    completed_at: string;
+    status: string;
+  }>) {
+    return {
+      agent_id: over.agent_id ?? "a",
+      agent_name: "Agent",
+      agent_description: "",
+      started_at: over.started_at ?? "",
+      completed_at: over.completed_at ?? "",
+      status: over.status ?? "completed",
+      error: "",
+      prompt: "",
+      total_events: 0,
+      messages: [],
+      events: [],
+    };
+  }
+
+  it("returns ({visible, hidden}) with running subagents always visible", () => {
+    const subs = [
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      // Completed 30 min before the anchor — outside window
+      makeSub({ agent_id: "old", status: "completed", started_at: "2026-05-24T09:00:00Z", completed_at: "2026-05-24T09:25:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    expect(visible.map((s) => s.agent_id)).toEqual(["r1"]);
+    expect(hidden.map((s) => s.agent_id)).toEqual(["old"]);
+  });
+
+  it("includes completed subagents that finished within window of the latest start", () => {
+    const subs = [
+      // Latest start: 10:00 → window cutoff = 09:45
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      makeSub({ agent_id: "recent", status: "completed", started_at: "2026-05-24T09:50:00Z", completed_at: "2026-05-24T09:55:00Z" }),
+      makeSub({ agent_id: "edge", status: "completed", started_at: "2026-05-24T09:30:00Z", completed_at: "2026-05-24T09:46:00Z" }),
+      makeSub({ agent_id: "old", status: "completed", started_at: "2026-05-24T08:00:00Z", completed_at: "2026-05-24T09:00:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    const ids = visible.map((s) => s.agent_id).sort();
+    expect(ids).toEqual(["edge", "r1", "recent"]);
+    expect(hidden.map((s) => s.agent_id)).toEqual(["old"]);
+  });
+
+  it("treats failed subagents the same as completed for the window check", () => {
+    const subs = [
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      makeSub({ agent_id: "fresh-fail", status: "failed", started_at: "2026-05-24T09:50:00Z", completed_at: "2026-05-24T09:55:00Z" }),
+      makeSub({ agent_id: "old-fail", status: "failed", started_at: "2026-05-24T08:00:00Z", completed_at: "2026-05-24T08:05:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    expect(visible.map((s) => s.agent_id).sort()).toEqual(["fresh-fail", "r1"]);
+    expect(hidden.map((s) => s.agent_id)).toEqual(["old-fail"]);
+  });
+
+  it("anchors on latest started_at, not completed_at", () => {
+    // Latest start is the running one at 10:00; the completed sub started
+    // EARLIER but finished AFTER 10:00 — still inside window.
+    const subs = [
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      makeSub({ agent_id: "long", status: "completed", started_at: "2026-05-24T09:50:00Z", completed_at: "2026-05-24T10:02:00Z" }),
+      // Started earlier than r1 but completed at 09:44 → outside window
+      makeSub({ agent_id: "boundary", status: "completed", started_at: "2026-05-24T09:30:00Z", completed_at: "2026-05-24T09:44:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    expect(visible.map((s) => s.agent_id).sort()).toEqual(["long", "r1"]);
+    expect(hidden.map((s) => s.agent_id)).toEqual(["boundary"]);
+  });
+
+  it("returns everything visible when there are no completed subagents", () => {
+    const subs = [
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      makeSub({ agent_id: "r2", status: "running", started_at: "2026-05-24T05:00:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    expect(visible).toHaveLength(2);
+    expect(hidden).toHaveLength(0);
+  });
+
+  it("preserves input order within each partition", () => {
+    const subs = [
+      makeSub({ agent_id: "r1", status: "running", started_at: "2026-05-24T10:00:00Z" }),
+      makeSub({ agent_id: "r2", status: "running", started_at: "2026-05-24T09:00:00Z" }),
+      makeSub({ agent_id: "old1", status: "completed", started_at: "2026-05-24T07:00:00Z", completed_at: "2026-05-24T07:05:00Z" }),
+      makeSub({ agent_id: "old2", status: "completed", started_at: "2026-05-24T06:00:00Z", completed_at: "2026-05-24T06:05:00Z" }),
+    ];
+    const { visible, hidden } = partitionRecentSubagents(subs, fifteenMin);
+    expect(visible.map((s) => s.agent_id)).toEqual(["r1", "r2"]);
+    expect(hidden.map((s) => s.agent_id)).toEqual(["old1", "old2"]);
   });
 });
 

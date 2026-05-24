@@ -14,8 +14,12 @@ import type {
   EventLogEntry,
   SubagentLog,
 } from "../types";
-import { formatRelativeTime } from "../utils/helpers";
+import { formatRelativeTime, partitionRecentSubagents } from "../utils/helpers";
 import { useStickyScroll } from "../utils/useStickyScroll";
+
+// Subagents that completed more than this far before the latest dispatch
+// get hidden behind a show-more toggle. Keeps long sessions scannable.
+const SUBAGENT_RECENT_WINDOW_MS = 15 * 60 * 1000;
 
 // Poll the detail endpoint every 3s while the modal is open so the user sees
 // live activity arrive without re-opening. Paused when the tab is hidden.
@@ -657,14 +661,58 @@ function EventLogSection({
         </div>
       )}
       {events.subagents.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>
-            Background tasks ({events.subagents.length})
-          </div>
-          {events.subagents.map((sub) => (
-            <SubagentBlock key={sub.agent_id} sub={sub} disclosure={disclosure} />
-          ))}
-        </div>
+        <SubagentList subagents={events.subagents} disclosure={disclosure} />
+      )}
+    </div>
+  );
+}
+
+function SubagentList({
+  subagents,
+  disclosure,
+}: {
+  subagents: SubagentLog[];
+  disclosure: DisclosureCtx;
+}) {
+  const { visible, hidden } = partitionRecentSubagents(
+    subagents,
+    SUBAGENT_RECENT_WINDOW_MS,
+  );
+  const showAllId = "subagents::show-all";
+  const showAll = disclosure.isOpen(showAllId, false);
+  // When the user clicks "show older", render the full list (preserving the
+  // sort order we already established). When collapsed, show only `visible`.
+  const list = showAll ? subagents : visible;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>
+        Background tasks ({subagents.length}
+        {hidden.length > 0 ? ` · showing ${list.length}` : ""})
+      </div>
+      {list.map((sub) => (
+        <SubagentBlock key={sub.agent_id} sub={sub} disclosure={disclosure} />
+      ))}
+      {hidden.length > 0 && (
+        <button
+          type="button"
+          onClick={() => disclosure.setOpen(showAllId, !showAll)}
+          style={{
+            marginTop: 8,
+            width: "100%",
+            padding: "6px 10px",
+            background: "var(--surface2)",
+            color: "var(--text2)",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            cursor: "pointer",
+            fontSize: 12,
+            fontFamily: "'Cascadia Code','Fira Code',monospace",
+          }}
+        >
+          {showAll
+            ? `Hide ${hidden.length} older task${hidden.length === 1 ? "" : "s"}`
+            : `Show ${hidden.length} older task${hidden.length === 1 ? "" : "s"}`}
+        </button>
       )}
     </div>
   );
