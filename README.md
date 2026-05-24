@@ -1,38 +1,65 @@
-# Copilot Session Dashboard
-[![GitHub](https://img.shields.io/badge/GitHub-ghcpCliDashboard-blue?logo=github)](https://github.com/JeffSteinbok/ghcpCliDashboard)
-[![GitHub release](https://img.shields.io/github/v/release/JeffSteinbok/ghcpCliDashboard)](https://github.com/JeffSteinbok/ghcpCliDashboard/releases)
+# AI Session Dashboard
 
-[![CI](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/ci.yml)
-[![Release](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/release.yml/badge.svg)](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/release.yml)
-
-[![Publish to PyPI](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/publish-pypi.yml/badge.svg)](https://github.com/JeffSteinbok/ghcpCliDashboard/actions/workflows/publish-pypi.yml)
-[![PyPI version](https://img.shields.io/pypi/v/ghcp-cli-dashboard.svg?v=0.3.2)](https://pypi.org/project/ghcp-cli-dashboard/)
-[![OpenAPI](https://img.shields.io/badge/OpenAPI-spec-green?logo=openapiinitiative)](https://editor.swagger.io/?url=https://raw.githubusercontent.com/JeffSteinbok/ghcpCliDashboard/main/docs/openapi.json)
+> **Fork of [JeffSteinbok/ghcpCliDashboard](https://github.com/JeffSteinbok/ghcpCliDashboard).** All credit for the original work belongs to Jeff Steinbok — this fork layers on tmux-aware CLI-instance grouping, full per-subagent activity logs (prompt + LLM output), auto-refresh, and a number of UX improvements aimed at heavy multi-session use.
 
 A local web dashboard that monitors all your GitHub Copilot CLI and Claude Code sessions in real-time.
-Designed for power users running multiple AI coding sessions simultaneously.
+Designed for power users running many AI coding sessions simultaneously across multiple tmux panes.
 
 > [!TIP]
 > The dashboard works out of the box by reading `events.jsonl` files from your Copilot session directories. For richer session history (summaries, checkpoints), enable the **SESSION_STORE** experimental feature: add `"experimental": true` to `~/.copilot/config.json` and start a new Copilot session.
 
 ![Dashboard Screenshot](https://raw.githubusercontent.com/JeffSteinbok/ghcpCliDashboard/main/screenshot.png)
 
+## What's different in this fork
+
+- **Group by CLI instance** — new option in the group-by dropdown on the Active tab. Each running CLI process becomes its own compact tile in a dense "Running" strip; closed sessions collapse below into `History · <project>` sub-groups.
+- **Tmux window prefix on instance labels** — instance labels are prefixed with the tmux window name they're running in (e.g. `DSL · Implement DSL Compiler`, `Neo4j · Refactor Boot`), matching how you actually think about your tabs.
+- **Last-output-at on cards** — running sessions show how long ago their last tool output was, surfaced from `events.jsonl`. Useful for spotting hung CLIs at a glance.
+- **Timestamped activity log** in the detail modal — pairs `tool.execution_start` / `complete` into single rows with duration; skips noisy hook / turn-boundary events.
+- **Per-subagent detail blocks** with the full historic list (not just recent ones). Each block shows:
+  - Status (running / done / failed, with the failure error if any)
+  - Dispatch prompt as the **Input**
+  - Substantive LLM messages as the **Output**, interleaved with the input chronologically and colour-coded (blue = input, green = output)
+  - Activity sub-section with the agent's individual tool calls
+- **Auto-refresh of the detail modal** — polls `/api/session/:id` every 3 s while open. Preserves which subagents you have expanded, sticky-tail-scrolls the activity log if you're at the bottom, and pauses when the browser tab is hidden.
+- **Show-more for long subagent lists** — when a session has 70+ subagents, only the recent ones (running + completed within 15 min of the latest dispatch) show by default; the rest sit behind a `Show N older` button.
+- **Warm-up at startup** — the cold-start cost of scanning ~3 GB of `events.jsonl` files runs in a background thread on server boot. First `/api/sessions` request post-launch drops from ~26 s to ~0.5 s.
+- **Larger detail modal** — 75 vw × 85 vh so the activity log has room to breathe.
+- **Fix: UK-locale `ps lstart`** — the running-process matcher previously parsed `ps lstart` with `%a %b %d %H:%M:%S %Y`, which fails silently on macOS systems set to en_GB. Now tries both date orderings, so live Copilot sessions are correctly tagged on non-US locales.
+
 ## Installation
 
-### Option 1: From PyPI
+### Option 1: From this fork (source)
+
+```bash
+# Clone
+git clone git@github.com:darrenbuse/AISessionDashboard.git
+cd AISessionDashboard
+
+# Python deps in a venv
+python3 -m venv .venv
+.venv/bin/pip install -e .
+
+# Frontend build (one-off — required, otherwise the dashboard serves a stub HTML page)
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+The `copilot-dashboard` entry point will then live at `.venv/bin/copilot-dashboard`.
+
+### Option 2: From PyPI (upstream — does not include this fork's changes)
 
 ```bash
 pip install ghcp-cli-dashboard
 ```
 
-### Option 2: From Source
+### Option 3: From upstream source
 
 ```bash
-# Clone the repo
 git clone https://github.com/JeffSteinbok/ghcpCliDashboard.git
 cd ghcpCliDashboard
-
-# Install in editable mode
 pip install -e .
 ```
 
